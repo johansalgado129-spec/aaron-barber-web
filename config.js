@@ -1,8 +1,8 @@
 window.BARBERPRO_CONFIG = {
-  githubOwner: 'PEGAR_USUARIO_GITHUB',
-  githubDataRepo: 'PEGAR_NOMBRE_REPOSITORIO_RESERVAS',
+  githubOwner: 'johansalgado129-spec',
+  githubDataRepo: 'aaron-barber-datos',
   githubBranch: 'main',
-  githubDataPath: 'data/store.json',
+  githubDataPath: 'store.json',
   githubToken: 'PEGAR_TOKEN_FINE_GRAINED_CONTENTS_READ_WRITE',
   whatsappNumber: '573045588371',
   businessName: 'AARON BARBER JOB',

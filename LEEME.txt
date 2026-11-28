@@ -1,0 +1,76 @@
+AARON BARBER JOB - WEB PARA GITHUB PAGES + SUPABASE
+===================================================
+
+Esta es la version web que usa Supabase para las reservas y el acceso
+del personal. Sustituye la version anterior que intentaba escribir
+reservas mediante un token personal de GitHub.
+
+ESTADO DE LA CONFIGURACION
+-------------------------
+- Supabase Project URL: ya esta configurada en config.js.
+- WhatsApp: +57 304 558 8371.
+- Servicios y roles: se leen de la base de datos, no de archivos JSON.
+- Falta pegar la clave PUBLICABLE de Supabase en config.js.
+- No hay ninguna clave secreta en este paquete.
+
+PASO 1 - CLAVE PUBLICABLE
+------------------------
+En Supabase: Project Settings > API Keys.
+Localiza "Publishable key" (normalmente comienza por sb_publishable_).
+Copia SOLO esa clave. No copies "Secret key" ni "service_role".
+
+Abre config.js y reemplaza exactamente:
+
+  PEGAR_CLAVE_PUBLICABLE_DE_SUPABASE
+
+por la clave publicable, manteniendo las comillas simples.
+No cambies supabaseUrl: ya corresponde al proyecto Aaron Barber Job.
+
+PASO 2 - ACTUALIZAR REPOSITORIO
+------------------------------
+Repositorio: https://github.com/johansalgado129-spec/aaron-barber-web
+Sube el CONTENIDO de esta carpeta a la raiz de la rama main:
+
+  index.html
+  config.js
+  favicon.svg
+  .nojekyll
+  assets/
+
+No subas solamente el ZIP. El contenido debe reemplazar la web anterior.
+Si GitHub Pages esta configurado con "Deploy from a branch", debe apuntar
+a main / (root). La web se sirve desde:
+
+  https://johansalgado129-spec.github.io/aaron-barber-web/
+
+PASO 3 - URL DE AUTENTICACION
+----------------------------
+En Supabase > Authentication > URL Configuration:
+- Site URL:
+  https://johansalgado129-spec.github.io/aaron-barber-web/
+- Redirect URLs: agrega el mismo enlace (y, si Supabase lo solicita,
+  el equivalente con comodin al final para enlaces de recuperacion).
+
+PASO 4 - PROBAR
+--------------
+Abre la web, entra con la cuenta del administrador y comprueba que
+aparecen los 16 servicios. El barbero Ivan debe estar autorizado
+en public.staff y public.barbers para poder gestionar su agenda.
+Los horarios no se inventaron: cada barbero debe habilitar sus
+propios dias de trabajo antes de recibir reservas.
+
+No utilices el repositorio aaron-barber-datos como base de datos activa.
+Ese repositorio no debe guardar nombres, telefonos ni contrasenas de clientes.
+
+SEGURIDAD
+---------
+La clave publishable esta disenada para incluirse en codigo publico,
+pero no concede permisos por si sola: Supabase Auth y las politicas RLS
+protegen las tablas. Nunca publiques contrasenas de PostgreSQL,
+tokens personales de GitHub, claves secretas o service_role.
+
+WhatsApp no envia mensajes automaticamente: la web abre el chat con
+el texto preparado y el cliente debe pulsar Enviar.
+
+Este paquete se reviso localmente, pero la conexion real necesita que
+completes la clave publicable y verifiques el sitio publicado.

@@ -1,14 +1,18 @@
-import { createGithubClient } from './github-adapter.js';
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { escapeHtml as h, fmtMoney, fmtServicePrice, fmtDate, fmtHour, dateColombia, plusDays, validPhone, waLink, bookingMessage, calendarMonth } from './helpers.js';
 
 const settings = window.BARBERPRO_CONFIG || {};
-const business = settings.businessName || 'AARON BARBER JOB';
+const business = settings.businessName || 'Aaron Barber Job';
 const adminWhatsApp = settings.whatsappNumber || '573045588371';
 const city = settings.city || 'Bogotá, Colombia';
 const $ = (selector, root = document) => root.querySelector(selector);
 const el = id => document.getElementById(id);
-const configured = ['githubOwner','githubDataRepo','githubToken'].every(k=>typeof settings[k]==='string' && settings[k].trim().length>3 && !settings[k].includes('PEGAR_'));
-const github = configured ? createGithubClient(settings) : null;
+const configured = /^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test(settings.supabaseUrl || '')
+  && typeof settings.supabaseAnonKey === 'string' && settings.supabaseAnonKey.length > 20
+  && !settings.supabaseAnonKey.includes('PEGAR_');
+const supabase = configured ? createClient(settings.supabaseUrl.replace(/\/$/, ''), settings.supabaseAnonKey, {
+  auth: { autoRefreshToken: true, persistSession: true, detectSessionInUrl: true }
+}) : null;
 
 const state = {
   page: 'home', tab: 'bookings', authMode: 'login', user: null, staff: null,
@@ -23,7 +27,7 @@ const role = () => state.staff?.role || '';
 const barberById = id => state.barbers.find(b => b.id === id);
 const serviceById = id => state.services.find(s => s.id === id);
 const asInitials = value => String(value || 'BP').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase();
-const photo = b => (typeof b?.photo_url === 'string' && (b.photo_url.startsWith('https://') || b.photo_url.startsWith('data:image/jpeg;base64,'))) ? `<img src="${h(b.photo_url)}" alt="Fotografía de ${h(b.display_name)}" loading="lazy">` : h(asInitials(b?.display_name));
+const photo = b => (typeof b?.photo_url === 'string' && b.photo_url.startsWith('https://')) ? `<img src="${h(b.photo_url)}" alt="Fotografía de ${h(b.display_name)}" loading="lazy">` : h(asInitials(b?.display_name));
 const avatar = b => `<div class="avatar">${photo(b)}</div>`;
 const statusClass = status => status === 'cancelled' ? ' cancelled' : status === 'completed' ? ' completed' : '';
 const statusText = status => ({ confirmed: 'Confirmada', cancelled: 'Cancelada', completed: 'Atendida' }[status] || status);
@@ -111,29 +115,29 @@ function confirmedPage() {
   const b = state.lastBooking;
   if (!b) return `<div class="page"><div class="container">${empty('No hay una confirmación abierta', 'Puedes empezar una nueva reserva desde la página de inicio.')}<p><button class="btn" data-nav="booking">Reservar</button></p></div></div>`;
   const message = bookingMessage(b, business);
-  return `<div class="page"><div class="container"><div class="confirmed-shell"><div class="confirmed-panel"><p class="eyebrow">Reserva registrada correctamente</p><h2>Tu turno está confirmado.</h2><p class="muted">La cita ya quedó guardada y aparece en la agenda del barbero. Ahora envía el mensaje de confirmación por WhatsApp al establecimiento.</p><p class="booking-reference">${h(b.id.slice(0, 8).toUpperCase())}</p><div class="summary-line"><span>Barbero</span><strong>${h(b.barber_name)}</strong></div><div class="summary-line"><span>Servicio</span><strong>${h(b.service_name)}</strong></div><div class="summary-line"><span>Día</span><strong>${h(fmtDate(b.start_at))}</strong></div><div class="summary-line"><span>Hora</span><strong>${h(fmtHour(b.start_at))}</strong></div><div class="summary-line"><span>Valor estimado</span><strong>${fmtServicePrice(b)}</strong></div>
+  return `<div class="page"><div class="container"><div class="confirmed-shell"><div class="confirmed-panel"><p class="eyebrow">Reserva registrada correctamente</p><h2>Tu turno está confirmado.</h2><p class="muted">La cita ya quedó guardada y aparece en la agenda del barbero. Ahora envía el mensaje de confirmación por WhatsApp al establecimiento.</p><p class="booking-reference">${h(b.id.slice(0, 8).toUpperCase())}</p><div class="summary-line"><span>Barbero</span><strong>${h(b.barber_name)}</strong></div><div class="summary-line"><span>Servicio</span><strong>${h(b.service_name)}</strong></div><div class="summary-line"><span>Día</span><strong>${h(fmtDate(b.start_at))}</strong></div><div class="summary-line"><span>Hora</span><strong>${h(fmtHour(b.start_at))}</strong></div><div class="summary-line"><span>Valor</span><strong>${fmtServicePrice(b)}</strong></div>
   <h3>Mensaje para WhatsApp</h3><div class="wa-preview">${h(message)}</div><a class="btn btn-block" href="${h(waLink(adminWhatsApp, message))}" target="_blank" rel="noopener noreferrer">Abrir WhatsApp y enviar la cita</a><p class="small-note">WhatsApp abrirá el chat con el mensaje listo. Debes pulsar «Enviar» para entregarlo. Aunque no lo envíes, el turno ya está reservado.</p><div class="form-actions"><button class="btn btn-outline" data-action="new-booking">Hacer otra reserva</button><button class="btn btn-ghost" data-nav="home">Volver al inicio</button></div></div></div></div></div>`;
 }
 
 function authPage() {
   if (state.authMode === 'password') return `<div class="page"><div class="container"><div class="auth-shell"><div class="card"><p class="eyebrow">Restablecimiento de acceso</p><h2>Crear nueva contraseña</h2><p class="muted">La nueva contraseña debe tener por lo menos ocho caracteres.</p><form id="password-form" style="margin-top:20px"><div class="field"><label>Nueva contraseña</label><input type="password" name="password" autocomplete="new-password" minlength="8" required></div><div class="form-actions"><button class="btn btn-block" type="submit">Guardar contraseña</button></div></form></div></div></div></div>`;
   if (state.staff) return `<div class="page"><div class="container">${empty('Ya has iniciado sesión', 'Entra a tu panel para revisar la agenda.') }<p><button class="btn" data-nav="${role() === 'admin' ? 'admin' : 'barber'}">Abrir mi panel</button></p></div></div>`;
-  const register = state.authMode === 'register';
-  return `<div class="page"><div class="container"><div class="auth-shell"><div class="card"><p class="eyebrow">Área privada</p><h2>${register ? 'Activar cuenta de barbero' : 'Acceso al personal'}</h2><p class="page-subtitle">${register ? 'Este formulario es exclusivo para barberos autorizados previamente por el propietario.' : 'Solo el propietario y los barberos registrados pueden entrar aquí.'}</p>
+  const reset = state.authMode === 'reset', register = state.authMode === 'register';
+  return `<div class="page"><div class="container"><div class="auth-shell"><div class="card"><p class="eyebrow">Área privada</p><h2>${reset ? 'Recuperar contraseña' : register ? 'Activar cuenta de barbero' : 'Acceso al personal'}</h2><p class="page-subtitle">${reset ? 'Enviaremos un enlace de recuperación al correo de tu cuenta.' : register ? 'Este formulario es exclusivo para barberos autorizados previamente por el propietario.' : 'Solo el propietario y los barberos registrados pueden entrar aquí.'}</p>
     ${state.info ? `<p class="notice success">${h(state.info)}</p>` : ''}
     <form id="auth-form" class="form-grid" style="margin-top:25px"><div class="field full"><label for="auth-email">Correo electrónico</label><input id="auth-email" name="email" type="email" autocomplete="email" placeholder="correo@ejemplo.com" required></div>
-    <div class="field full"><label for="auth-password">Contraseña</label><input id="auth-password" name="password" type="password" minlength="8" autocomplete="${register ? 'new-password' : 'current-password'}" required></div>
-    <div class="field full"><button class="btn btn-block" type="submit" ${state.busy ? 'disabled' : ''}>${state.busy ? 'Procesando…' : register ? 'Activar mi acceso' : 'Ingresar al panel'}</button></div></form>
-    <div class="auth-links">${register ? '<button class="text-btn" data-auth-mode="login">Volver al acceso</button>' : '<button class="text-btn" data-auth-mode="register">Soy barbero invitado</button>'}</div><p class="small-note">Si olvidaste la contraseña, solicita al propietario que restablezca tu acceso.</p><div class="auth-note">Los clientes no necesitan registrarse. <button class="text-btn" data-nav="booking">Reserva tu turno aquí.</button></div>
+    ${!reset ? `<div class="field full"><label for="auth-password">Contraseña</label><input id="auth-password" name="password" type="password" minlength="8" autocomplete="${register ? 'new-password' : 'current-password'}" required></div>` : ''}
+    <div class="field full"><button class="btn btn-block" type="submit" ${state.busy ? 'disabled' : ''}>${state.busy ? 'Procesando…' : reset ? 'Enviar recuperación' : register ? 'Activar mi acceso' : 'Ingresar al panel'}</button></div></form>
+    <div class="auth-links">${state.authMode !== 'login' ? '<button class="text-btn" data-auth-mode="login">Volver al acceso</button>' : '<button class="text-btn" data-auth-mode="reset">Olvidé mi contraseña</button>'}${!register ? '<button class="text-btn" data-auth-mode="register">Soy barbero invitado</button>' : ''}</div><div class="auth-note">Los clientes no necesitan registrarse. <button class="text-btn" data-nav="booking">Reserva tu turno aquí.</button></div>
   </div></div></div></div>`;
 }
 
 // --------- Información, permisos y actualizaciones en tiempo real ---------
 async function fetchPublic() {
-  if (!github) return;
+  if (!supabase) return;
   const [barbers, services] = await Promise.all([
-    github.from('barbers').select('*').order('display_name'),
-    github.from('services').select('*').order('name'),
+    supabase.from('barbers').select('*').order('display_name'),
+    supabase.from('services').select('*').order('name'),
   ]);
   if (barbers.error) throw barbers.error;
   if (services.error) throw services.error;
@@ -143,11 +147,11 @@ async function fetchPublic() {
 async function fetchStaffData() {
   if (!state.staff) { state.bookings = []; state.workDays = []; state.blockedHours = []; state.invites = []; return; }
   const q = [
-    github.from('bookings').select('*').order('start_at', { ascending: false }).limit(500),
-    github.from('work_days').select('*').gte('work_date', plusDays(dateColombia(), -14)).order('work_date'),
-    github.from('blocked_hours').select('*').gte('end_at', new Date().toISOString()).order('start_at'),
+    supabase.from('bookings').select('*').order('start_at', { ascending: false }).limit(500),
+    supabase.from('work_days').select('*').gte('work_date', plusDays(dateColombia(), -14)).order('work_date'),
+    supabase.from('blocked_hours').select('*').gte('end_at', new Date().toISOString()).order('start_at'),
   ];
-  if (role() === 'admin') q.push(github.from('barber_invites').select('*').order('created_at', { ascending: false }));
+  if (role() === 'admin') q.push(supabase.from('barber_invites').select('*').order('created_at', { ascending: false }));
   const response = await Promise.all(q);
   for (const item of response) if (item.error) throw item.error;
   state.bookings = response[0].data || [];
@@ -157,18 +161,18 @@ async function fetchStaffData() {
 }
 
 async function loadIdentity() {
-  if (!github) return;
-  const { data: { session }, error } = await github.auth.getSession();
+  if (!supabase) return;
+  const { data: { session }, error } = await supabase.auth.getSession();
   if (error) throw error;
   state.user = session?.user || null;
   if (state.user) {
-    const result = await github.from('staff').select('*').eq('id', state.user.id).maybeSingle();
+    const result = await supabase.from('staff').select('*').eq('id', state.user.id).maybeSingle();
     if (result.error) throw result.error;
     state.staff = result.data;
     if (!state.staff) {
-      await github.auth.signOut();
+      await supabase.auth.signOut();
       state.user = null;
-      notify('La cuenta no está autorizada como personal de la barbería.', true);
+      notify('La cuenta no está autorizada como personal de Aaron Barber Job.', true);
     }
   } else state.staff = null;
   if (state.page === 'admin' && role() !== 'admin') state.page = 'home';
@@ -179,7 +183,7 @@ async function loadIdentity() {
 
 let refreshInFlight = false;
 async function reload() {
-  if (!github || refreshInFlight) return;
+  if (!supabase || refreshInFlight) return;
   refreshInFlight = true;
   try { await fetchPublic(); await fetchStaffData(); render(); }
   catch (error) { console.error(error); notify(error.message || 'No se pudieron actualizar los datos.', true); }
@@ -187,9 +191,9 @@ async function reload() {
 }
 
 function startRealtime() {
-  if (!github) return;
-  if (realtime) github.removeChannel(realtime);
-  realtime = github.channel('barberpro-live-' + (state.user?.id || 'public'))
+  if (!supabase) return;
+  if (realtime) supabase.removeChannel(realtime);
+  realtime = supabase.channel('barberpro-live-' + (state.user?.id || 'public'))
     .on('postgres_changes', { event: '*', schema: 'public', table: 'bookings' }, () => reload())
     .on('postgres_changes', { event: '*', schema: 'public', table: 'work_days' }, () => { reload(); if (state.page === 'booking') loadSlots(); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'blocked_hours' }, () => { reload(); if (state.page === 'booking') loadSlots(); })
@@ -201,10 +205,10 @@ async function loadSlots() {
   const key = ++slotsRequest;
   state.availableSlots = [];
   state.selectedSlot = '';
-  if (!state.selectedBarber || !state.selectedService || !github) { render(); return; }
+  if (!state.selectedBarber || !state.selectedService || !supabase) { render(); return; }
   state.slotsLoading = true; render();
   try {
-    const { data, error } = await github.rpc('available_slots', {
+    const { data, error } = await supabase.rpc('available_slots', {
       p_barber_id: state.selectedBarber, p_service_id: state.selectedService, p_day: state.selectedDay,
     });
     if (error) throw error;
@@ -220,7 +224,7 @@ function statsCards(bookings) {
   const todayBookings = current.filter(b => dateColombia(new Date(b.start_at)) === today);
   const futureBookings = current.filter(b => new Date(b.start_at) >= new Date());
   const total = futureBookings.reduce((sum,b) => sum + Number(b.price_cop), 0);
-  return `<div class="stat-grid"><div class="stat"><span>Turnos hoy</span><strong>${todayBookings.length}</strong></div><div class="stat"><span>Próximas citas</span><strong>${futureBookings.length}</strong></div><div class="stat"><span>Citas atendidas</span><strong>${bookings.filter(b => b.status === 'completed').length}</strong></div><div class="stat"><span>Estimado desde</span><strong style="font-size:20px">${fmtMoney(total)}</strong></div></div>`;
+  return `<div class="stat-grid"><div class="stat"><span>Turnos hoy</span><strong>${todayBookings.length}</strong></div><div class="stat"><span>Próximas citas</span><strong>${futureBookings.length}</strong></div><div class="stat"><span>Citas atendidas</span><strong>${bookings.filter(b => b.status === 'completed').length}</strong></div><div class="stat"><span>Valor por cobrar</span><strong style="font-size:20px">${fmtMoney(total)}</strong></div></div>`;
 }
 
 function bookingsTable(bookings, canManage) {
@@ -234,14 +238,14 @@ function adminPage() {
   if (role() !== 'admin') return authPage();
   const future = state.bookings.filter(b => b.status === 'confirmed' && new Date(b.start_at)>new Date());
   return `<div class="page"><div class="container"><div class="dashboard-head"><div><p class="eyebrow">Panel del propietario</p><h1 class="page-title">Administración general</h1><p>Hola, ${h(state.staff.full_name)}. Desde aquí controlas el equipo, las tarifas y las reservas.</p></div><button class="btn btn-outline" data-nav="booking">Ver página de reservas</button></div>
-  ${statsCards(state.bookings)}<div class="tabs"><button class="tab${state.tab === 'bookings' ? ' selected' : ''}" data-tab="bookings">Todas las citas</button><button class="tab${state.tab === 'services' ? ' selected' : ''}" data-tab="services">Servicios y precios</button><button class="tab${state.tab === 'barbers' ? ' selected' : ''}" data-tab="barbers">Barberos</button><button class="tab${state.tab === 'schedule' ? ' selected' : ''}" data-tab="schedule">Horarios</button><button class="tab${state.tab === 'access' ? ' selected' : ''}" data-tab="access">Mi acceso</button></div>
-  ${state.tab === 'services' ? servicesAdmin() : state.tab === 'barbers' ? barbersAdmin() : state.tab === 'schedule' ? schedulesPage(true) : state.tab==='access' ? passwordPanel() : `<div class="section-head"><div><h2>Reservas registradas</h2><p class="subtle">${future.length} próximas citas pendientes. Solo el propietario puede cancelar citas.</p></div></div>${bookingsTable(state.bookings, true)}`}
+  ${statsCards(state.bookings)}<div class="tabs"><button class="tab${state.tab === 'bookings' ? ' selected' : ''}" data-tab="bookings">Todas las citas</button><button class="tab${state.tab === 'services' ? ' selected' : ''}" data-tab="services">Servicios y precios</button><button class="tab${state.tab === 'barbers' ? ' selected' : ''}" data-tab="barbers">Barberos</button><button class="tab${state.tab === 'schedule' ? ' selected' : ''}" data-tab="schedule">Horarios</button></div>
+  ${state.tab === 'services' ? servicesAdmin() : state.tab === 'barbers' ? barbersAdmin() : state.tab === 'schedule' ? schedulesPage(true) : `<div class="section-head"><div><h2>Reservas registradas</h2><p class="subtle">${future.length} próximas citas pendientes. Solo el propietario puede cancelar citas.</p></div></div>${bookingsTable(state.bookings, true)}`}
   </div></div>`;
 }
 
 function servicesAdmin() {
   const edit = state.services.find(s => s.id === state.editingService);
-  return `<div class="grid-2"><section class="card"><h2>${edit ? 'Editar servicio' : 'Añadir servicio'}</h2><p class="small-note">El catálogo y los precios solo pueden modificarse desde esta cuenta.</p><form id="service-form"><div class="form-grid"><div class="field"><label>Nombre del servicio</label><input name="name" value="${h(edit?.name || '')}" maxlength="90" required placeholder="Ej. Corte básico"></div><div class="field"><label>Categoría</label><input name="category" value="${h(edit?.category || '')}" placeholder="Ej. Cortes" required></div><div class="field"><label>Precio mínimo (COP)</label><input name="price_cop" type="number" min="0" step="100" value="${h(edit?.price_cop ?? '')}" required></div><div class="field"><label>Precio máximo, si varía (COP)</label><input name="price_max_cop" type="number" min="0" step="100" value="${h(edit?.price_max_cop ?? '')}" placeholder="Dejar vacío si es fijo"></div><div class="field"><label>Duración (minutos)</label><select name="duration_min" required>${[5,10,15,20,30,45,60,75,90,105,120,150,180,240].map(n => `<option value="${n}"${(edit?.duration_min || 45) === n ? ' selected' : ''}>${n} min</option>`).join('')}</select></div><div class="field full"><label>Descripción</label><textarea name="description" rows="3" maxlength="500" placeholder="Descripción del servicio">${h(edit?.description || '')}</textarea></div></div><div class="form-actions"><button type="submit" class="btn">${edit ? 'Guardar cambios' : 'Crear servicio'}</button>${edit ? '<button type="button" class="btn btn-ghost" data-action="cancel-service-edit">Descartar</button>' : ''}</div></form></section>
+  return `<div class="grid-2"><section class="card"><h2>${edit ? 'Editar servicio' : 'Añadir servicio'}</h2><p class="small-note">El catálogo y los precios solo pueden modificarse desde esta cuenta.</p><form id="service-form"><div class="form-grid"><div class="field"><label>Nombre del servicio</label><input name="name" value="${h(edit?.name || '')}" maxlength="90" required placeholder="Ej. Corte clásico"></div><div class="field"><label>Categoría</label><input name="category" value="${h(edit?.category || '')}" placeholder="Ej. Cortes" required></div><div class="field"><label>Precio (COP)</label><input name="price_cop" type="number" min="0" step="100" value="${h(edit?.price_cop ?? '')}" required></div><div class="field"><label>Duración (minutos)</label><select name="duration_min" required>${[5,10,15,20,25,30,45,60,75,90,105,120,150,180,240].map(n => `<option value="${n}"${(edit?.duration_min || 45) === n ? ' selected' : ''}>${n} min</option>`).join('')}</select></div><div class="field full"><label>Descripción</label><textarea name="description" rows="3" maxlength="500" placeholder="Descripción del servicio">${h(edit?.description || '')}</textarea></div></div><div class="form-actions"><button type="submit" class="btn">${edit ? 'Guardar cambios' : 'Crear servicio'}</button>${edit ? '<button type="button" class="btn btn-ghost" data-action="cancel-service-edit">Descartar</button>' : ''}</div></form></section>
   <section><h2>Catálogo actual</h2>${state.services.length ? `<div class="table-wrap"><table class="table" style="min-width:490px"><thead><tr><th>Servicio</th><th>Precio</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>${state.services.map(s => `<tr><td><strong>${h(s.name)}</strong><br><span class="subtle">${s.duration_min} min</span></td><td>${fmtServicePrice(s)}</td><td><span class="status${s.active ? '' : ' cancelled'}">${s.active ? 'Activo' : 'Oculto'}</span></td><td><div class="table-actions"><button class="btn btn-sm btn-ghost" data-edit-service="${h(s.id)}">Editar</button><button class="btn btn-sm btn-outline" data-toggle-service="${h(s.id)}">${s.active ? 'Ocultar' : 'Activar'}</button></div></td></tr>`).join('')}</tbody></table></div>` : empty('Catálogo vacío', 'Crea el primer servicio para empezar a recibir reservas.')}</section></div>`;
 }
 
@@ -270,19 +274,15 @@ function barberPage() {
   if (role() !== 'barber') return authPage();
   const current = state.barbers.find(b => b.id === state.staff.id);
   const mine = state.bookings.filter(b => b.barber_id === state.staff.id);
-  return `<div class="page"><div class="container"><div class="dashboard-head"><div><p class="eyebrow">Panel del barbero</p><h1 class="page-title">Hola, ${h(state.staff.full_name)}</h1><p>Consulta las citas que te han reservado y organiza tus horarios.</p></div><span class="pill">Agenda sincronizada con GitHub</span></div>
-  ${statsCards(mine)}<div class="tabs"><button class="tab${state.tab === 'bookings' ? ' selected' : ''}" data-tab="bookings">Mis reservas</button><button class="tab${state.tab === 'schedule' ? ' selected' : ''}" data-tab="schedule">Mis horarios</button><button class="tab${state.tab === 'profile' ? ' selected' : ''}" data-tab="profile">Mi perfil</button><button class="tab${state.tab === 'access' ? ' selected' : ''}" data-tab="access">Mi acceso</button></div>
-  ${state.tab === 'schedule' ? schedulesPage(false) : state.tab === 'profile' ? barberProfile(current) : state.tab==='access' ? passwordPanel() : `<div class="section-head"><div><h2>Mi agenda de citas</h2><p class="subtle">Verás el nombre y celular de cada cliente que agende contigo.</p></div></div>${bookingsTable(mine, false)}`}
+  return `<div class="page"><div class="container"><div class="dashboard-head"><div><p class="eyebrow">Panel del barbero</p><h1 class="page-title">Hola, ${h(state.staff.full_name)}</h1><p>Consulta las citas que te han reservado y organiza tus horarios.</p></div><span class="pill">Agenda en tiempo real</span></div>
+  ${statsCards(mine)}<div class="tabs"><button class="tab${state.tab === 'bookings' ? ' selected' : ''}" data-tab="bookings">Mis reservas</button><button class="tab${state.tab === 'schedule' ? ' selected' : ''}" data-tab="schedule">Mis horarios</button><button class="tab${state.tab === 'profile' ? ' selected' : ''}" data-tab="profile">Mi perfil</button></div>
+  ${state.tab === 'schedule' ? schedulesPage(false) : state.tab === 'profile' ? barberProfile(current) : `<div class="section-head"><div><h2>Mi agenda de citas</h2><p class="subtle">Verás el nombre y celular de cada cliente que agende contigo.</p></div></div>${bookingsTable(mine, false)}`}
   </div></div>`;
 }
 
 function barberProfile(b) {
   if (!b) return empty('Perfil no disponible', 'Contacta con el propietario.');
   return `<div class="card settings-card"><div class="profile-row">${avatar(b)}<div><h2>${h(b.display_name)}</h2><p class="muted">${h(b.specialty)}</p><span class="status${b.active ? '' : ' cancelled'}">${b.active ? 'Perfil activo' : 'Perfil inactivo'}</span></div></div><p class="small-note">Puedes actualizar tu fotografía y descripción. El propietario administra el nombre, especialidad y estado.</p><form id="profile-form"><div class="form-grid"><div class="field full"><label>Fotografía (JPG, PNG o WebP, máximo 2 MB)</label><input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></div><div class="field full"><label>Acerca de mí</label><textarea name="bio" rows="4" maxlength="500" placeholder="Cuéntales a tus clientes tu experiencia">${h(b.bio || '')}</textarea></div></div><div class="form-actions"><button class="btn" type="submit">Guardar mi perfil</button></div></form></div>`;
-}
-
-function passwordPanel() {
-  return `<div class="card settings-card"><h2>Cambiar contraseña</h2><p class="small-note">Escribe una contraseña nueva de al menos ocho caracteres. Al guardar, vuelve a iniciar sesión.</p><form id="password-form"><div class="field"><label>Nueva contraseña</label><input name="password" type="password" minlength="8" maxlength="120" autocomplete="new-password" required></div><div class="form-actions"><button class="btn" type="submit">Actualizar contraseña</button></div></form></div>`;
 }
 
 // --------- Acciones ---------
@@ -309,7 +309,7 @@ document.addEventListener('click', async event => {
   if (target.dataset.removeBlock) return action(() => removeBlock(target.dataset.removeBlock));
   if (target.dataset.action) {
     const actionName = target.dataset.action;
-    if (actionName === 'logout') return action(async () => { await github.auth.signOut(); state.staff = null; state.user = null; state.page='home'; state.tab='bookings'; await reload(); notify('Sesión cerrada.'); });
+    if (actionName === 'logout') return action(async () => { await supabase.auth.signOut(); state.staff = null; state.user = null; state.page='home'; state.tab='bookings'; await reload(); notify('Sesión cerrada.'); });
     if (actionName === 'all-bookings') { state.searchDay = ''; render(); return; }
     if (actionName === 'cancel-service-edit') { state.editingService = ''; render(); return; }
     if (actionName === 'cancel-barber-edit') { state.editingBarber = ''; render(); return; }
@@ -360,7 +360,7 @@ async function submitBooking(form) {
   if (name.length < 3 || name.length > 90 || !validPhone(phone) || fields.get('privacy') !== 'on') {
     throw new Error('Revisa tu nombre, celular y autorización de tratamiento de datos.');
   }
-  const { data, error } = await github.rpc('create_public_booking', {
+  const { data, error } = await supabase.rpc('create_public_booking', {
     p_barber_id: state.selectedBarber, p_service_id: state.selectedService,
     p_start_at: state.selectedSlot, p_customer_name: name, p_customer_phone: phone,
   });
@@ -370,7 +370,8 @@ async function submitBooking(form) {
   state.lastBooking = {
     id: result.booking_id, customer_name: name, customer_phone: phone,
     barber_name: result.selected_barber, service_name: result.selected_service,
-    start_at: result.booked_start, price_cop: result.final_price_cop, price_max_cop: result.final_price_max_cop,
+    start_at: result.booked_start, price_cop: result.final_price_cop,
+    price_max_cop: serviceById(state.selectedService)?.price_max_cop ?? null,
   };
   state.page = 'confirmed';
   state.selectedSlot = '';
@@ -386,14 +387,21 @@ async function submitAuth(form) {
   state.info = '';
   if (state.authMode === 'register') {
     if (password.length < 8) throw new Error('La contraseña debe tener por lo menos ocho caracteres.');
-    const { data, error } = await github.auth.signUp({ email, password });
+    const { data, error } = await supabase.auth.signUp({ email, password });
     if (error) throw new Error(error.message.includes('Database error') ? 'Este correo no tiene una invitación activa. Solicítala al propietario.' : error.message);
-    state.info = 'Cuenta activada. Ya puedes ingresar a tu panel.';
+    state.info = data.session ? 'Cuenta activada. Ya puedes ingresar a tu panel.' : 'Revisa el enlace de confirmación en tu correo. Después podrás iniciar sesión.';
     state.authMode = 'login';
     if (data.session) { await loadIdentity(); await reload(); }
     return;
   }
-  const { error } = await github.auth.signInWithPassword({ email, password });
+  if (state.authMode === 'reset') {
+    const redirectTo = `${window.location.origin}${window.location.pathname}`;
+    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo });
+    if (error) throw error;
+    state.info = 'Si el correo existe, recibirás las instrucciones para recuperar la contraseña.';
+    state.authMode = 'login'; return;
+  }
+  const { error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) throw new Error('El correo o la contraseña no coinciden, o la cuenta no se ha confirmado.');
   await loadIdentity(); await reload();
   if (state.staff) { state.page = role() === 'admin' ? 'admin' : 'barber'; notify('Bienvenido, ' + state.staff.full_name + '.'); }
@@ -403,10 +411,10 @@ async function updatePassword(form) {
   const fields = new FormData(form);
   const password = String(fields.get('password') || '');
   if (password.length < 8) throw new Error('Elige una contraseña de por lo menos ocho caracteres.');
-  const { error } = await github.auth.updateUser({ password });
+  const { error } = await supabase.auth.updateUser({ password });
   if (error) throw error;
-  state.authMode = 'login'; state.page = 'login'; state.tab='bookings';
-  await github.auth.signOut();
+  state.authMode = 'login'; state.page = 'login';
+  await supabase.auth.signOut();
   state.user = null; state.staff = null;
   notify('Contraseña actualizada. Ya puedes iniciar sesión.');
 }
@@ -417,12 +425,13 @@ async function saveService(form) {
   const payload = {
     name: String(f.get('name')).trim(), category: String(f.get('category')).trim(),
     description: String(f.get('description') || '').trim(), duration_min: Number(f.get('duration_min')),
-    price_cop: Number(f.get('price_cop')), price_max_cop: f.get('price_max_cop') ? Number(f.get('price_max_cop')) : null,
+    price_cop: Number(f.get('price_cop')),
   };
-  if (!payload.name || !payload.category || payload.price_cop < 0 || payload.duration_min % 5 !== 0 || (payload.price_max_cop && payload.price_max_cop < payload.price_cop)) throw new Error('Verifica los datos del servicio.');
+  if (!payload.name || !payload.category || payload.price_cop < 0 || payload.duration_min < 5
+      || payload.duration_min > 240 || payload.duration_min % 5 !== 0) throw new Error('Verifica los datos del servicio.');
   const query = state.editingService
-    ? github.from('services').update(payload).eq('id', state.editingService)
-    : github.from('services').insert(payload);
+    ? supabase.from('services').update(payload).eq('id', state.editingService)
+    : supabase.from('services').insert(payload);
   const { error } = await query;
   if (error) throw error;
   state.editingService = '';
@@ -433,7 +442,7 @@ async function toggleService(id) {
   if (role() !== 'admin') throw new Error('Acción no autorizada.');
   const service = serviceById(id);
   if (!service) return;
-  const { error } = await github.from('services').update({ active: !service.active }).eq('id', id);
+  const { error } = await supabase.from('services').update({ active: !service.active }).eq('id', id);
   if (error) throw error;
   await reload(); notify('Estado del servicio actualizado.');
 }
@@ -447,7 +456,7 @@ async function createInvite(form) {
     specialty: String(f.get('specialty')).trim(), invited_by: state.staff.id,
   };
   if (payload.full_name.length < 3 || !payload.email.includes('@')) throw new Error('Indica nombre y correo válido.');
-  const { error } = await github.from('barber_invites').insert(payload);
+  const { error } = await supabase.from('barber_invites').insert(payload);
   if (error) throw error;
   await reload(); notify('Barbero autorizado. Comparte con él el correo de invitación para activar su acceso.');
 }
@@ -455,7 +464,7 @@ async function createInvite(form) {
 async function revokeInvite(email) {
   if (role() !== 'admin') throw new Error('Acción no autorizada.');
   if (!window.confirm(`¿Revocar la invitación pendiente de ${email}?`)) return;
-  const { error } = await github.from('barber_invites').delete().eq('email', email).is('accepted_at', null);
+  const { error } = await supabase.from('barber_invites').delete().eq('email', email).is('accepted_at', null);
   if (error) throw error;
   await reload(); notify('Invitación revocada.');
 }
@@ -465,7 +474,7 @@ async function saveBarber(form) {
   const f = new FormData(form);
   const payload = { display_name: String(f.get('display_name')).trim(), specialty: String(f.get('specialty')).trim() };
   if (payload.display_name.length < 3 || !payload.specialty) throw new Error('Completa el nombre y la especialidad.');
-  const { error } = await github.from('barbers').update(payload).eq('id', state.editingBarber);
+  const { error } = await supabase.from('barbers').update(payload).eq('id', state.editingBarber);
   if (error) throw error;
   state.editingBarber = ''; await reload(); notify('Perfil del barbero actualizado.');
 }
@@ -475,7 +484,7 @@ async function toggleBarber(id) {
   const barber = barberById(id);
   if (!barber) return;
   if (barber.active && !window.confirm(`¿Desactivar a ${barber.display_name}? No se permitirá si todavía tiene reservas futuras.`)) return;
-  const { error } = await github.from('barbers').update({ active: !barber.active }).eq('id', id);
+  const { error } = await supabase.from('barbers').update({ active: !barber.active }).eq('id', id);
   if (error) throw error;
   await reload(); notify('Estado del barbero actualizado.');
 }
@@ -490,7 +499,7 @@ async function saveSchedule(form) {
   const closes_at = String(f.get('closes_at'));
   if (work_date < dateColombia() || work_date > plusDays(dateColombia(), 60)) throw new Error('Escoge una fecha dentro de los próximos 60 días.');
   if (!is_day_off && opens_at >= closes_at) throw new Error('La hora de cierre debe ser posterior a la apertura.');
-  const { error } = await github.from('work_days').upsert({ barber_id, work_date, is_day_off, opens_at, closes_at }, { onConflict: 'barber_id,work_date' });
+  const { error } = await supabase.from('work_days').upsert({ barber_id, work_date, is_day_off, opens_at, closes_at }, { onConflict: 'barber_id,work_date' });
   if (error) throw error;
   await reload(); notify(is_day_off ? 'Día de descanso guardado.' : 'Horarios abiertos correctamente.');
 }
@@ -498,7 +507,7 @@ async function saveSchedule(form) {
 async function removeSchedule() {
   const barber_id = role() === 'admin' ? (state.scheduleBarber || state.barbers[0]?.id) : state.staff?.id;
   if (!barber_id || !window.confirm('¿Cerrar los turnos de este día? La operación fallará si existen citas vigentes.')) return;
-  const { error } = await github.from('work_days').delete().eq('barber_id', barber_id).eq('work_date', state.scheduleDate);
+  const { error } = await supabase.from('work_days').delete().eq('barber_id', barber_id).eq('work_date', state.scheduleDate);
   if (error) throw error;
   await reload(); notify('La jornada ha quedado cerrada.');
 }
@@ -514,14 +523,14 @@ async function saveBlock(form) {
   if (day < dateColombia() || begin >= end || !reason) throw new Error('Verifica la fecha, intervalo y motivo.');
   const start_at = `${day}T${begin}:00-05:00`;
   const end_at = `${day}T${end}:00-05:00`;
-  const { error } = await github.from('blocked_hours').insert({ barber_id, start_at, end_at, reason });
+  const { error } = await supabase.from('blocked_hours').insert({ barber_id, start_at, end_at, reason });
   if (error) throw error;
   await reload(); notify('Intervalo bloqueado. No aparecerá como disponible.');
 }
 
 async function removeBlock(id) {
   if (!window.confirm('¿Eliminar este bloqueo y volver a ofrecer los horarios?')) return;
-  const { error } = await github.from('blocked_hours').delete().eq('id', id);
+  const { error } = await supabase.from('blocked_hours').delete().eq('id', id);
   if (error) throw error;
   await reload(); notify('Intervalo reabierto.');
 }
@@ -536,11 +545,11 @@ async function saveProfile(form) {
     if (file.size > 2*1024*1024 || !['image/jpeg','image/png','image/webp'].includes(file.type)) throw new Error('La fotografía debe ser JPG, PNG o WebP y pesar menos de 2 MB.');
     const extension = file.type === 'image/jpeg' ? 'jpg' : file.type === 'image/png' ? 'png' : 'webp';
     const path = `${state.staff.id}/${crypto.randomUUID()}.${extension}`;
-    const { error: uploadError } = await github.storage.from('barber-photos').upload(path, file, { contentType: file.type, upsert: false });
+    const { error: uploadError } = await supabase.storage.from('barber-photos').upload(path, file, { contentType: file.type, upsert: false });
     if (uploadError) throw uploadError;
-    payload.photo_url = github.storage.from('barber-photos').getPublicUrl(path).data.publicUrl;
+    payload.photo_url = supabase.storage.from('barber-photos').getPublicUrl(path).data.publicUrl;
   }
-  const { error } = await github.from('barbers').update(payload).eq('id', state.staff.id);
+  const { error } = await supabase.from('barbers').update(payload).eq('id', state.staff.id);
   if (error) throw error;
   await reload(); notify('Fotografía y perfil actualizados.');
 }
@@ -550,7 +559,7 @@ async function cancelBooking(id) {
   if (!window.confirm('¿Deseas cancelar esta cita? El horario quedará disponible nuevamente.')) return;
   const reason = window.prompt('Motivo de la cancelación (opcional)', 'Cancelada por administración');
   if (reason === null) return;
-  const { error } = await github.rpc('admin_cancel_booking', { p_booking_id: id, p_reason: reason.trim() || 'Cancelada por administración' });
+  const { error } = await supabase.rpc('admin_cancel_booking', { p_booking_id: id, p_reason: reason.trim() || 'Cancelada por administración' });
   if (error) throw error;
   await reload(); notify('Cita cancelada. El horario volvió a estar disponible.');
 }
@@ -565,7 +574,7 @@ async function rescheduleBooking(id) {
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(hour)) throw new Error('Escribe una hora válida.');
   const newStart = `${date}T${hour}:00-05:00`;
   if (Number.isNaN(Date.parse(newStart))) throw new Error('Fecha u hora no válida.');
-  const { error } = await github.rpc('admin_reschedule_booking', { p_booking_id: id, p_new_start: newStart });
+  const { error } = await supabase.rpc('admin_reschedule_booking', { p_booking_id: id, p_new_start: newStart });
   if (error) throw error;
   await reload(); notify('La cita se reprogramó. Recuerda avisar al cliente.');
 }
@@ -573,7 +582,7 @@ async function rescheduleBooking(id) {
 async function completeBooking(id) {
   if (role() !== 'admin') throw new Error('Solo administración puede finalizar las citas.');
   if (!window.confirm('¿Marcar esta cita como atendida?')) return;
-  const { error } = await github.rpc('admin_complete_booking', { p_booking_id: id });
+  const { error } = await supabase.rpc('admin_complete_booking', { p_booking_id: id });
   if (error) throw error;
   await reload(); notify('Cita marcada como atendida.');
 }
@@ -584,17 +593,17 @@ async function init() {
   if (footerLocation) footerLocation.textContent = `Reservas en línea · ${city}`;
   if (!configured) {
     renderHeader();
-    el('app').innerHTML = `<div class="page"><div class="container"><div class="card" style="max-width:750px;margin:35px auto"><p class="eyebrow">Configuración inicial</p><h1 class="page-title">Falta conectar el repositorio de reservas.</h1><p class="muted">Completa el usuario, el nombre del repositorio de datos y el token en <strong>config.js</strong>. Los datos se guardarán en el repositorio de GitHub mediante su API.</p><p class="notice">El token quedará a la vista de cualquier visitante. Esta configuración se usa bajo tu responsabilidad.</p><p class="small-note">Consulta CONFIGURACION.txt dentro del ZIP.</p></div></div></div>`;
+    el('app').innerHTML = `<div class="page"><div class="container"><div class="card" style="max-width:750px;margin:35px auto"><p class="eyebrow">Configuración inicial</p><h1 class="page-title">Falta conectar la base de datos.</h1><p class="muted">La URL del proyecto ya está preparada. Solo falta pegar la clave <strong>Publishable key</strong> de Supabase en el archivo <strong>config.js</strong> para conectar esta web con la base de datos.</p><p class="notice">No incluyas contraseñas, claves secretas, service_role ni otros secretos en archivos públicos de GitHub.</p><p class="small-note">Consulta el archivo <strong>LEEME.txt</strong> del paquete de instalación.</p></div></div></div>`;
     return;
   }
   try {
-    const { data: { session } } = await github.auth.getSession();
+    const { data: { session } } = await supabase.auth.getSession();
     state.user = session?.user || null;
     await loadIdentity();
     await fetchPublic();
     await fetchStaffData();
     render();
-    github.auth.onAuthStateChange((event) => {
+    supabase.auth.onAuthStateChange((event) => {
       if (event === 'PASSWORD_RECOVERY') {
         state.page = 'login'; state.authMode = 'password'; state.info = '';
         render(); return;
@@ -608,7 +617,7 @@ async function init() {
     });
   } catch (error) {
     console.error(error);
-    el('app').innerHTML = `<div class="page"><div class="container"><div class="card" style="max-width:690px;margin:40px auto"><p class="eyebrow">Conexión no disponible</p><h1 class="page-title">No se pudo cargar la agenda.</h1><p class="muted">Revisa los nombres de repositorio, el archivo data/store.json y que el token tenga permisos de lectura y escritura Contents.</p><p class="notice error">${h(error.message || 'Error desconocido')}</p><button class="btn" onclick="window.location.reload()">Reintentar</button></div></div></div>`;
+    el('app').innerHTML = `<div class="page"><div class="container"><div class="card" style="max-width:690px;margin:40px auto"><p class="eyebrow">Conexión no disponible</p><h1 class="page-title">No se pudo cargar la agenda.</h1><p class="muted">Revisa que Supabase esté activo, que hayas ejecutado los archivos SQL y que config.js tenga la URL y clave pública correctas.</p><p class="notice error">${h(error.message || 'Error desconocido')}</p><button class="btn" onclick="window.location.reload()">Reintentar</button></div></div></div>`;
   }
 }
 

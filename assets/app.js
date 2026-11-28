@@ -208,12 +208,33 @@ async function loadSlots() {
   if (!state.selectedBarber || !state.selectedService || !supabase) { render(); return; }
   state.slotsLoading = true; render();
   try {
-    const { data, error } = await supabase.rpc('available_slots', {
-      p_barber_id: state.selectedBarber, p_service_id: state.selectedService, p_day: state.selectedDay,
-    });
-    if (error) throw error;
+    const [slots, schedule] = await Promise.all([
+      supabase.rpc('available_slots', {
+        p_barber_id: state.selectedBarber, p_service_id: state.selectedService, p_day: state.selectedDay,
+      }),
+      supabase.from('work_days').select('opens_at,closes_at')
+        .eq('barber_id', state.selectedBarber).eq('work_date', state.selectedDay)
+        .eq('is_day_off', false).maybeSingle(),
+    ]);
+    if (slots.error) throw slots.error;
+    if (schedule.error) throw schedule.error;
     if (key !== slotsRequest) return;
-    state.availableSlots = data || [];
+    // Solo se ofrecen ciclos de 60 minutos desde la apertura real de la jornada.
+    // La validación definitiva de duración y solapamientos ocurre en el SQL de Supabase.
+    const toMinutes = time => {
+      const [hour, minute] = String(time).split(':').map(Number);
+      return hour * 60 + minute;
+    };
+    const localClock = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'America/Bogota', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    });
+    const opening = schedule.data ? toMinutes(schedule.data.opens_at) : null;
+    const closing = schedule.data ? toMinutes(schedule.data.closes_at) : null;
+    state.availableSlots = (slots.data || []).filter(({ start_at }) => {
+      if (opening === null || closing === null) return false;
+      const start = toMinutes(localClock.format(new Date(start_at)));
+      return start >= opening && start + 60 <= closing && (start - opening) % 60 === 0;
+    });
   } catch (error) { if (key === slotsRequest) notify(error.message || 'No se pudo consultar la agenda.', true); }
   finally { if (key === slotsRequest) { state.slotsLoading = false; render(); } }
 }

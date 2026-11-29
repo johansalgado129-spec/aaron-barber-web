@@ -82,6 +82,18 @@ function nav(page) {
   if (page === 'booking') loadSlots();
 }
 
+const mobileIcon = name => {
+  const paths = {
+    home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',
+    calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18M8 15h3"/>',
+    manage: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4.5V3h6v1.5M8 10h8M8 14h5M8 18h4"/>',
+    admin: '<path d="M12 2 4 6v6c0 5.2 3.4 8.4 8 10 4.6-1.6 8-4.8 8-10V6z"/><path d="m9 12 2 2 4-4"/>',
+    barber: '<circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><path d="m8 8 11 11M8 16 19 5"/>',
+    login: '<circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/>',
+  };
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || paths.home}</svg>`;
+};
+
 function renderHeader() {
   el('year').textContent = new Date().getFullYear();
   const link = (text, page) => `<button class="nav-link${state.page === page ? ' active' : ''}" data-nav="${page}">${text}</button>`;
@@ -92,6 +104,14 @@ function renderHeader() {
   el('header-session').innerHTML = state.staff
     ? `<div class="header-actions"><span class="small-nav-user">${h(state.staff.full_name)}</span><button class="btn btn-ghost btn-sm" data-action="logout">Salir</button></div>`
     : `<div class="header-actions"><button class="btn btn-outline btn-sm" data-nav="login">Acceso personal</button></div>`;
+  el('header-session').classList.toggle('has-staff', !!state.staff);
+  const mobileLink = (label, page, icon) => `<button type="button" class="mobile-nav-link${state.page === page ? ' active' : ''}" data-nav="${page}"${state.page === page ? ' aria-current="page"' : ''}>${mobileIcon(icon)}<span>${label}</span></button>`;
+  el('mobile-nav').innerHTML = mobileLink('Inicio', 'home', 'home')
+    + mobileLink('Reservar', 'booking', 'calendar')
+    + (state.managementAvailable ? mobileLink('Mis citas', 'manage', 'manage') : '')
+    + (role() === 'admin' ? mobileLink('Administrar', 'admin', 'admin') : '')
+    + (hasBarberAccess() ? mobileLink('Mi agenda', 'barber', 'barber') : '')
+    + (!state.staff ? mobileLink('Personal', 'login', 'login') : '');
 }
 
 function render() {
@@ -133,21 +153,24 @@ function bookingPage() {
   const services = state.services.filter(s => s.active);
   const b = barberById(state.selectedBarber), s = serviceById(state.selectedService);
   const today = dateColombia(), max = plusDays(today, settings.bookingDaysAhead || 60);
+  const currentStep = state.selectedSlot ? 4 : b && s ? 3 : b ? 2 : 1;
   return `<div class="page"><div class="container"><div class="page-intro"><p class="eyebrow">Reserva tu experiencia</p><h1 class="page-title">Agenda tu próxima cita</h1><p class="page-subtitle">Selecciona el profesional y el servicio. Cada turno reserva una hora completa, sin importar cuánto tarde el servicio.</p></div>
+    <div class="booking-progress" aria-label="Progreso de la reserva">${['Barbero', 'Servicio', 'Horario', 'Datos'].map((label, index) => `<span class="booking-progress-step${currentStep === index + 1 ? ' current' : ''}${currentStep > index + 1 ? ' completed' : ''}"><em>${index + 1}</em><small>${label}</small></span>`).join('')}</div>
     <div class="booking-layout"><div class="booking-panel">
       <h2>01. Selecciona tu barbero</h2>
-      ${barbers.length ? `<div class="selection-list">${barbers.map(x => `<button class="select-tile${state.selectedBarber === x.id ? ' selected' : ''}" data-choose-barber="${h(x.id)}"><strong>${h(x.display_name)}</strong><small>${h(x.specialty)}</small></button>`).join('')}</div>` : empty('No hay barberos activos', 'El propietario debe habilitar los perfiles desde administración.')}
-      <div class="booking-stage"><h3>02. Escoge el servicio</h3>
-      ${services.length ? `<div class="selection-list">${services.map(x => `<button class="select-tile${state.selectedService === x.id ? ' selected' : ''}" data-choose-service="${h(x.id)}"><strong>${h(x.name)}</strong><small>${fmtServicePrice(x)} · Servicio: ${x.duration_min} minutos</small></button>`).join('')}</div>` : empty('Aún no hay servicios', 'El propietario debe añadir los servicios y precios.')}</div>
-      <div class="booking-stage"><h3>03. Día y horario</h3>
+      ${barbers.length ? `<div class="selection-list">${barbers.map(x => `<button class="select-tile${state.selectedBarber === x.id ? ' selected' : ''}" data-choose-barber="${h(x.id)}" aria-pressed="${state.selectedBarber === x.id}"><strong>${h(x.display_name)}</strong><small>${h(x.specialty)}</small></button>`).join('')}</div>` : empty('No hay barberos activos', 'El propietario debe habilitar los perfiles desde administración.')}
+      <div id="booking-step-service" class="booking-stage${b ? '' : ' pending-mobile-step'}"><h3>02. Escoge el servicio</h3>
+      ${services.length ? `<div class="selection-list">${services.map(x => `<button class="select-tile${state.selectedService === x.id ? ' selected' : ''}" data-choose-service="${h(x.id)}" aria-pressed="${state.selectedService === x.id}"><strong>${h(x.name)}</strong><small>${fmtServicePrice(x)} · Servicio: ${x.duration_min} minutos</small></button>`).join('')}</div>` : empty('Aún no hay servicios', 'El propietario debe añadir los servicios y precios.')}</div>
+      <div id="booking-step-time" class="booking-stage${b && s ? '' : ' pending-mobile-step'}"><h3>03. Día y horario</h3>
         <div class="field"><label for="booking-day">Fecha de la cita</label><input id="booking-day" type="date" value="${h(state.selectedDay)}" min="${today}" max="${max}"></div>
-        ${!b || !s ? `<p class="muted small-note">Selecciona primero un barbero y un servicio para consultar los turnos.</p>` : state.slotsLoading ? '<p class="muted">Consultando horarios disponibles…</p>' : state.availableSlots.length ? `<div class="slot-grid">${state.availableSlots.map(x => `<button class="slot${state.selectedSlot === x.start_at ? ' selected' : ''}" data-choose-slot="${h(x.start_at)}">${h(fmtHour(x.start_at))}</button>`).join('')}</div>` : empty('Sin horarios para esta fecha', 'El barbero no abrió turnos o las horas ya están ocupadas. Prueba otro día.')}
+        ${!b || !s ? `<p class="muted small-note">Selecciona primero un barbero y un servicio para consultar los turnos.</p>` : state.slotsLoading ? '<p class="muted">Consultando horarios disponibles…</p>' : state.availableSlots.length ? `<div class="slot-grid">${state.availableSlots.map(x => `<button class="slot${state.selectedSlot === x.start_at ? ' selected' : ''}" data-choose-slot="${h(x.start_at)}" aria-pressed="${state.selectedSlot === x.start_at}">${h(fmtHour(x.start_at))}</button>`).join('')}</div>` : empty('Sin horarios para esta fecha', 'El barbero no abrió turnos o las horas ya están ocupadas. Prueba otro día.')}
       </div>
-      <div class="booking-stage"><h3>04. Tus datos para la cita</h3><p class="muted small-note">No necesitas registrarte. Usaremos esta información únicamente para organizar y confirmar tu turno.</p>
+      <div id="booking-step-details" class="booking-stage${state.selectedSlot ? '' : ' pending-mobile-step'}"><h3>04. Tus datos para la cita</h3><p class="muted small-note">No necesitas registrarte. Usaremos esta información únicamente para organizar y confirmar tu turno.</p>
+      ${state.selectedSlot && b && s ? `<div class="booking-quick-summary"><strong>${h(b.display_name)}</strong><span>${h(s.name)} · ${h(fmtDate(state.selectedSlot))} · ${h(fmtHour(state.selectedSlot))}</span></div>` : ''}
       <form id="booking-form"><div class="form-grid"><div class="field"><label for="customer-name">Nombre completo *</label><input id="customer-name" name="customer_name" minlength="3" maxlength="90" autocomplete="name" placeholder="Tu nombre y apellido" required></div><div class="field"><label for="customer-phone">Número de celular *</label><input id="customer-phone" name="customer_phone" inputmode="tel" autocomplete="tel" placeholder="Ej. 304 555 1212" required></div><div class="field" aria-hidden="true" style="position:absolute;left:-9999px"><label for="website">No completar</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div><div class="field full"><label class="check-row"><input type="checkbox" name="privacy" required> Autorizo el uso de mi nombre y teléfono para gestionar esta cita y recibir información de la barbería sobre ella.</label></div></div>
       <div class="form-actions"><button class="btn btn-block" type="submit" ${!state.selectedSlot || state.busy ? 'disabled' : ''}>${state.busy ? 'Guardando cita…' : 'Confirmar y preparar WhatsApp'}</button></div></form></div>
     </div>
-    <aside class="booking-panel booking-summary"><p class="eyebrow">Tu reserva</p><h2>Resumen de la cita</h2><div class="summary-line"><span>Barbero</span><strong>${h(b?.display_name || 'Por elegir')}</strong></div><div class="summary-line"><span>Servicio</span><strong>${h(s?.name || 'Por elegir')}</strong></div><div class="summary-line"><span>Duración del turno</span><strong>60 minutos</strong></div><div class="summary-line"><span>Fecha</span><strong>${state.selectedSlot ? h(fmtDate(state.selectedSlot)) : '—'}</strong></div><div class="summary-line"><span>Hora</span><strong>${state.selectedSlot ? h(fmtHour(state.selectedSlot)) : '—'}</strong></div><div class="summary-line"><span>Total estimado</span><strong class="summary-total">${s ? fmtServicePrice(s) : '—'}</strong></div><p class="small-note">El pago del servicio se realiza en el establecimiento. Aquí únicamente apartas el horario.</p></aside>
+    <aside class="booking-panel booking-summary${state.selectedSlot ? '' : ' pending-mobile-step'}"><p class="eyebrow">Tu reserva</p><h2>Resumen de la cita</h2><div class="summary-line"><span>Barbero</span><strong>${h(b?.display_name || 'Por elegir')}</strong></div><div class="summary-line"><span>Servicio</span><strong>${h(s?.name || 'Por elegir')}</strong></div><div class="summary-line"><span>Duración del turno</span><strong>60 minutos</strong></div><div class="summary-line"><span>Fecha</span><strong>${state.selectedSlot ? h(fmtDate(state.selectedSlot)) : '—'}</strong></div><div class="summary-line"><span>Hora</span><strong>${state.selectedSlot ? h(fmtHour(state.selectedSlot)) : '—'}</strong></div><div class="summary-line"><span>Total estimado</span><strong class="summary-total">${s ? fmtServicePrice(s) : '—'}</strong></div><p class="small-note">El pago del servicio se realiza en el establecimiento. Aquí únicamente apartas el horario.</p></aside>
     </div></div></div>`;
 }
 
@@ -415,16 +438,30 @@ function barberProfile(b) {
 }
 
 // --------- Acciones ---------
+function advanceBookingTo(id) {
+  if (!window.matchMedia('(max-width:700px)').matches) return;
+  window.requestAnimationFrame(() => {
+    const step = el(id);
+    if (step && !step.classList.contains('pending-mobile-step')) {
+      step.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  });
+}
+
 document.addEventListener('click', async event => {
   const target = event.target.closest('[data-nav],[data-choose-barber],[data-choose-service],[data-choose-slot],[data-choose-management-slot],[data-tab],[data-auth-mode],[data-action],[data-edit-service],[data-toggle-service],[data-edit-barber],[data-toggle-barber],[data-revoke-invite],[data-cancel-booking],[data-reschedule-booking],[data-complete-booking],[data-remove-block]');
   if (!target) return;
   if (target.dataset.nav) { nav(target.dataset.nav); return; }
   if (target.dataset.chooseBarber) {
+    const wasBooking = state.page === 'booking';
     state.selectedBarber = target.dataset.chooseBarber;
-    state.page = 'booking'; loadSlots(); window.scrollTo({ top: 0, behavior: 'smooth' }); return;
+    state.page = 'booking'; loadSlots();
+    if (wasBooking) advanceBookingTo('booking-step-service');
+    else window.scrollTo({ top: 0, behavior: 'smooth' });
+    return;
   }
-  if (target.dataset.chooseService) { state.selectedService = target.dataset.chooseService; loadSlots(); return; }
-  if (target.dataset.chooseSlot) { state.selectedSlot = target.dataset.chooseSlot; render(); return; }
+  if (target.dataset.chooseService) { state.selectedService = target.dataset.chooseService; loadSlots(); advanceBookingTo('booking-step-time'); return; }
+  if (target.dataset.chooseSlot) { state.selectedSlot = target.dataset.chooseSlot; render(); advanceBookingTo('booking-step-details'); return; }
   if (target.dataset.chooseManagementSlot) { state.managementSlot = target.dataset.chooseManagementSlot; render(); return; }
   if (target.dataset.tab) { state.tab = target.dataset.tab; state.searchDay = ''; render(); return; }
   if (target.dataset.authMode) { state.authMode = target.dataset.authMode; state.info = ''; render(); return; }

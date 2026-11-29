@@ -403,6 +403,7 @@ function barberPage() {
   const current = state.barbers.find(b => b.id === state.staff.id);
   const mine = state.bookings.filter(b => b.barber_id === state.staff.id);
   return `<div class="page"><div class="container"><div class="dashboard-head"><div><p class="eyebrow">Panel del barbero</p><h1 class="page-title">Hola, ${h(state.staff.full_name)}</h1><p>Consulta las citas que te han reservado y organiza tus horarios.</p></div><span class="pill">Agenda en tiempo real</span></div>
+  ${current ? `<section class="profile-photo-shortcut">${avatar(current)}<div class="profile-photo-shortcut-text"><p class="eyebrow">Tu perfil público</p><h2>Tu fotografía de barbero</h2><p>${current.photo_url ? 'Tu foto ya aparece en la página de reservas. Puedes cambiarla cuando quieras.' : 'Agrega una foto para que tus clientes te reconozcan al momento de reservar.'}</p></div><button class="btn btn-outline" data-tab="profile">${current.photo_url ? 'Cambiar mi foto' : 'Subir foto de perfil'}</button></section>` : ''}
   ${statsCards(mine)}<div class="tabs"><button class="tab${state.tab === 'bookings' ? ' selected' : ''}" data-tab="bookings">Mis reservas</button><button class="tab${state.tab === 'schedule' ? ' selected' : ''}" data-tab="schedule">Mis horarios</button><button class="tab${state.tab === 'profile' ? ' selected' : ''}" data-tab="profile">Mi perfil</button></div>
   ${state.tab === 'schedule' ? schedulesPage(false) : state.tab === 'profile' ? barberProfile(current) : `<div class="section-head"><div><h2>Mi agenda de citas</h2><p class="subtle">Verás el nombre y celular de cada cliente que agende contigo.</p></div></div>${bookingsTable(mine, false)}`}
   </div></div>`;
@@ -410,7 +411,7 @@ function barberPage() {
 
 function barberProfile(b) {
   if (!b) return empty('Perfil no disponible', 'Contacta con el propietario.');
-  return `<div class="card settings-card"><div class="profile-row">${avatar(b)}<div><h2>${h(b.display_name)}</h2><p class="muted">${h(b.specialty)}</p><span class="status${b.active ? '' : ' cancelled'}">${b.active ? 'Perfil activo' : 'Perfil inactivo'}</span></div></div><p class="small-note">Puedes actualizar tu fotografía y descripción. El propietario administra el nombre, especialidad y estado.</p><form id="profile-form"><div class="form-grid"><div class="field full"><label>Fotografía (JPG, PNG o WebP, máximo 2 MB)</label><input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></div><div class="field full"><label>Acerca de mí</label><textarea name="bio" rows="4" maxlength="500" placeholder="Cuéntales a tus clientes tu experiencia">${h(b.bio || '')}</textarea></div></div><div class="form-actions"><button class="btn" type="submit">Guardar mi perfil</button></div></form></div>`;
+  return `<div class="card settings-card"><h2>Mi fotografía y presentación</h2><p class="muted">Esta fotografía será visible para los clientes cuando elijan con quién reservar.</p><div class="profile-row profile-photo-editor"><div id="profile-photo-preview">${avatar(b)}</div><div><h3>${h(b.display_name)}</h3><p class="muted">${h(b.specialty)}</p><span class="status${b.active ? '' : ' cancelled'}">${b.active ? 'Perfil activo' : 'Perfil inactivo'}</span><p class="small-note" id="profile-photo-caption">${b.photo_url ? 'Esta es tu foto actual.' : 'Todavía no has agregado una foto.'}</p></div></div><form id="profile-form"><div class="form-grid"><div class="field full photo-upload-field"><label for="profile-photo">${b.photo_url ? 'Cambiar foto de perfil' : 'Subir foto de perfil'}</label><input id="profile-photo" type="file" name="photo" accept="image/jpeg,image/png,image/webp" aria-describedby="profile-photo-help"><p class="small-note" id="profile-photo-help">Elige un archivo JPG, PNG o WebP de hasta 2 MB. Verás una vista previa antes de guardarlo.</p></div><div class="field full"><label for="profile-bio">Acerca de mí</label><textarea id="profile-bio" name="bio" rows="4" maxlength="500" placeholder="Cuéntales a tus clientes tu experiencia">${h(b.bio || '')}</textarea></div></div><div class="form-actions"><button class="btn" type="submit">Guardar foto y perfil</button></div></form><p class="small-note">Solo tú puedes editar tu foto y presentación. La administración controla el nombre, la especialidad y el estado del perfil.</p></div>`;
 }
 
 // --------- Acciones ---------
@@ -463,6 +464,28 @@ document.addEventListener('click', async event => {
 });
 
 document.addEventListener('change', event => {
+  if (event.target.id === 'profile-photo') {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024 || !['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      event.target.value = '';
+      notify('Elige una foto JPG, PNG o WebP que pese máximo 2 MB.', true);
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const preview = $('#profile-photo-preview .avatar');
+      if (!preview) return;
+      const img = document.createElement('img');
+      img.src = String(reader.result);
+      img.alt = 'Vista previa de tu nueva fotografía';
+      preview.replaceChildren(img);
+      const caption = el('profile-photo-caption');
+      if (caption) caption.textContent = 'Vista previa. Pulsa Guardar foto y perfil para publicarla.';
+    };
+    reader.readAsDataURL(file);
+    return;
+  }
   if (event.target.id === 'booking-day') {
     state.selectedDay = event.target.value;
     if (state.selectedDay) loadSlots(); return;

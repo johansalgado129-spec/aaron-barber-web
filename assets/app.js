@@ -29,6 +29,8 @@ const state = {
 let toastTimer, slotsRequest = 0, managementSlotsRequest = 0, realtime;
 const role = () => state.staff?.role || '';
 const barberById = id => state.barbers.find(b => b.id === id);
+// Un administrador también puede ser barbero si tiene un perfil en el catálogo.
+const hasBarberAccess = () => role() === 'barber' || !!(state.staff && barberById(state.staff.id));
 const serviceById = id => state.services.find(s => s.id === id);
 const asInitials = value => String(value || 'BP').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase();
 const photo = b => (typeof b?.photo_url === 'string' && b.photo_url.startsWith('https://')) ? `<img src="${h(b.photo_url)}" alt="Fotografía de ${h(b.display_name)}" loading="lazy">` : h(asInitials(b?.display_name));
@@ -69,7 +71,7 @@ function notify(message, bad = false) {
 
 function nav(page) {
   if (page === 'admin' && role() !== 'admin') page = 'login';
-  if (page === 'barber' && role() !== 'barber') page = 'login';
+  if (page === 'barber' && !hasBarberAccess()) page = 'login';
   if (page === 'manage') {
     state.managementCredential = managementHash(window.location.hash);
     if (state.managementCredential) return loadManagedBooking();
@@ -83,7 +85,8 @@ function nav(page) {
 function renderHeader() {
   el('year').textContent = new Date().getFullYear();
   const link = (text, page) => `<button class="nav-link${state.page === page ? ' active' : ''}" data-nav="${page}">${text}</button>`;
-  const dashboard = role() === 'admin' ? link('Administración', 'admin') : role() === 'barber' ? link('Mi agenda', 'barber') : '';
+  const dashboard = (role() === 'admin' ? link('Administración', 'admin') : '')
+    + (hasBarberAccess() ? link('Mi agenda', 'barber') : '');
   el('nav').innerHTML = link('Inicio', 'home') + link('Reservar', 'booking')
     + (state.managementAvailable ? link('Gestionar mi cita', 'manage') : '') + dashboard;
   el('header-session').innerHTML = state.staff
@@ -244,7 +247,7 @@ async function loadIdentity() {
     }
   } else state.staff = null;
   if (state.page === 'admin' && role() !== 'admin') state.page = 'home';
-  if (state.page === 'barber' && role() !== 'barber') state.page = 'home';
+  if (state.page === 'barber' && !hasBarberAccess()) state.page = 'home';
   if (state.staff && state.page === 'login' && state.authMode !== 'password') state.page = role() === 'admin' ? 'admin' : 'barber';
   startRealtime();
 }
@@ -362,7 +365,7 @@ function bookingsTable(bookings, canManage) {
 function adminPage() {
   if (role() !== 'admin') return authPage();
   const future = state.bookings.filter(b => b.status === 'confirmed' && new Date(b.start_at)>new Date());
-  return `<div class="page"><div class="container"><div class="dashboard-head"><div><p class="eyebrow">Panel del propietario</p><h1 class="page-title">Administración general</h1><p>Hola, ${h(state.staff.full_name)}. Desde aquí controlas el equipo, las tarifas y las reservas.</p></div><button class="btn btn-outline" data-nav="booking">Ver página de reservas</button></div>
+  return `<div class="page"><div class="container"><div class="dashboard-head"><div><p class="eyebrow">Panel administrativo</p><h1 class="page-title">Administración general</h1><p>Hola, ${h(state.staff.full_name)}. Desde aquí controlas el equipo, las tarifas y las reservas.</p></div><button class="btn btn-outline" data-nav="booking">Ver página de reservas</button></div>
   ${statsCards(state.bookings)}<div class="tabs"><button class="tab${state.tab === 'bookings' ? ' selected' : ''}" data-tab="bookings">Todas las citas</button><button class="tab${state.tab === 'services' ? ' selected' : ''}" data-tab="services">Servicios y precios</button><button class="tab${state.tab === 'barbers' ? ' selected' : ''}" data-tab="barbers">Barberos</button><button class="tab${state.tab === 'schedule' ? ' selected' : ''}" data-tab="schedule">Horarios</button></div>
   ${state.tab === 'services' ? servicesAdmin() : state.tab === 'barbers' ? barbersAdmin() : state.tab === 'schedule' ? schedulesPage(true) : `<div class="section-head"><div><h2>Reservas registradas</h2><p class="subtle">${future.length} próximas citas pendientes. Solo el propietario puede cancelar citas.</p></div></div>${bookingsTable(state.bookings, true)}`}
   </div></div>`;
@@ -396,7 +399,7 @@ function schedulesPage(isAdmin) {
 }
 
 function barberPage() {
-  if (role() !== 'barber') return authPage();
+  if (!hasBarberAccess()) return authPage();
   const current = state.barbers.find(b => b.id === state.staff.id);
   const mine = state.bookings.filter(b => b.barber_id === state.staff.id);
   return `<div class="page"><div class="container"><div class="dashboard-head"><div><p class="eyebrow">Panel del barbero</p><h1 class="page-title">Hola, ${h(state.staff.full_name)}</h1><p>Consulta las citas que te han reservado y organiza tus horarios.</p></div><span class="pill">Agenda en tiempo real</span></div>
@@ -699,7 +702,8 @@ async function toggleBarber(id) {
 }
 
 async function saveSchedule(form) {
-  const barber_id = role() === 'admin' ? (state.scheduleBarber || state.barbers[0]?.id) : state.staff?.id;
+  const barber_id = state.page === 'admin' && role() === 'admin'
+    ? (state.scheduleBarber || state.barbers[0]?.id) : state.staff?.id;
   if (!barber_id) throw new Error('Selecciona un barbero para gestionar su jornada.');
   const f = new FormData(form);
   const work_date = String(f.get('work_date'));
@@ -714,7 +718,8 @@ async function saveSchedule(form) {
 }
 
 async function removeSchedule() {
-  const barber_id = role() === 'admin' ? (state.scheduleBarber || state.barbers[0]?.id) : state.staff?.id;
+  const barber_id = state.page === 'admin' && role() === 'admin'
+    ? (state.scheduleBarber || state.barbers[0]?.id) : state.staff?.id;
   if (!barber_id || !window.confirm('¿Cerrar los turnos de este día? La operación fallará si existen citas vigentes.')) return;
   const { error } = await supabase.from('work_days').delete().eq('barber_id', barber_id).eq('work_date', state.scheduleDate);
   if (error) throw error;
@@ -722,7 +727,8 @@ async function removeSchedule() {
 }
 
 async function saveBlock(form) {
-  const barber_id = role() === 'admin' ? (state.scheduleBarber || state.barbers[0]?.id) : state.staff?.id;
+  const barber_id = state.page === 'admin' && role() === 'admin'
+    ? (state.scheduleBarber || state.barbers[0]?.id) : state.staff?.id;
   if (!barber_id) throw new Error('Selecciona un barbero.');
   const f = new FormData(form);
   const day = String(f.get('block_date'));
@@ -745,7 +751,7 @@ async function removeBlock(id) {
 }
 
 async function saveProfile(form) {
-  if (role() !== 'barber') throw new Error('Acción no autorizada.');
+  if (!hasBarberAccess()) throw new Error('Acción no autorizada.');
   const f = new FormData(form);
   const bio = String(f.get('bio') || '').trim();
   const payload = { bio };

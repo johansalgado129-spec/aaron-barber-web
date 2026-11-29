@@ -26,7 +26,7 @@ const state = {
   managementDay: dateColombia(), managementSlots: [], managementSlot: '',
   managementSlotsLoading: false, managementLastAction: '',
 };
-let toastTimer, slotsRequest = 0, managementSlotsRequest = 0, realtime;
+let toastTimer, slotsRequest = 0, managementSlotsRequest = 0, availabilityRefreshRequest = 0, realtime;
 const role = () => state.staff?.role || '';
 const barberById = id => state.barbers.find(b => b.id === id);
 // Un administrador también puede ser barbero si tiene un perfil en el catálogo.
@@ -148,6 +148,12 @@ function homePage() {
 function empty(title, description) { return `<div class="empty"><strong>${h(title)}</strong>${h(description)}</div>`; }
 function optionBarbers(selected = '') { return state.barbers.filter(b => b.active || role() === 'admin').map(b => `<option value="${h(b.id)}"${selected === b.id ? ' selected' : ''}>${h(b.display_name)}</option>`).join(''); }
 
+function availableHoursMarkup() {
+  if (state.slotsLoading) return '<p class="muted">Consultando horarios disponibles…</p>';
+  if (!state.availableSlots.length) return empty('Sin horarios para esta fecha', 'El barbero no abrió turnos o las horas ya están ocupadas. Prueba otro día.');
+  return `<div class="slot-grid">${state.availableSlots.map(x => `<button class="slot${state.selectedSlot === x.start_at ? ' selected' : ''}" data-choose-slot="${h(x.start_at)}" aria-pressed="${state.selectedSlot === x.start_at}">${h(fmtHour(x.start_at))}</button>`).join('')}</div>`;
+}
+
 function bookingPage() {
   const barbers = state.barbers.filter(b => b.active);
   const services = state.services.filter(s => s.active);
@@ -161,9 +167,9 @@ function bookingPage() {
       ${barbers.length ? `<div class="selection-list">${barbers.map(x => `<button class="select-tile${state.selectedBarber === x.id ? ' selected' : ''}" data-choose-barber="${h(x.id)}" aria-pressed="${state.selectedBarber === x.id}"><strong>${h(x.display_name)}</strong><small>${h(x.specialty)}</small></button>`).join('')}</div>` : empty('No hay barberos activos', 'El propietario debe habilitar los perfiles desde administración.')}
       <div id="booking-step-service" class="booking-stage${b ? '' : ' pending-mobile-step'}"><h3>02. Escoge el servicio</h3>
       ${services.length ? `<div class="selection-list">${services.map(x => `<button class="select-tile${state.selectedService === x.id ? ' selected' : ''}" data-choose-service="${h(x.id)}" aria-pressed="${state.selectedService === x.id}"><strong>${h(x.name)}</strong><small>${fmtServicePrice(x)} · Servicio: ${x.duration_min} minutos</small></button>`).join('')}</div>` : empty('Aún no hay servicios', 'El propietario debe añadir los servicios y precios.')}</div>
-      <div id="booking-step-time" class="booking-stage${b && s ? '' : ' pending-mobile-step'}"><h3>03. Día y horario</h3>
+      <div id="booking-step-time" class="booking-stage${b && s ? '' : ' pending-mobile-step'}"><div class="slots-title-row"><h3>03. Día y horario</h3><button type="button" class="btn btn-outline btn-sm" data-action="refresh-availability">Actualizar horarios</button></div>
         <div class="field"><label for="booking-day">Fecha de la cita</label><input id="booking-day" type="date" value="${h(state.selectedDay)}" min="${today}" max="${max}"></div>
-        ${!b || !s ? `<p class="muted small-note">Selecciona primero un barbero y un servicio para consultar los turnos.</p>` : state.slotsLoading ? '<p class="muted">Consultando horarios disponibles…</p>' : state.availableSlots.length ? `<div class="slot-grid">${state.availableSlots.map(x => `<button class="slot${state.selectedSlot === x.start_at ? ' selected' : ''}" data-choose-slot="${h(x.start_at)}" aria-pressed="${state.selectedSlot === x.start_at}">${h(fmtHour(x.start_at))}</button>`).join('')}</div>` : empty('Sin horarios para esta fecha', 'El barbero no abrió turnos o las horas ya están ocupadas. Prueba otro día.')}
+        <div id="booking-available-hours">${!b || !s ? `<p class="muted small-note">Selecciona primero un barbero y un servicio para consultar los turnos.</p>` : availableHoursMarkup()}</div>
       </div>
       <div id="booking-step-details" class="booking-stage${state.selectedSlot ? '' : ' pending-mobile-step'}"><h3>04. Tus datos para la cita</h3><p class="muted small-note">No necesitas registrarte. Usaremos esta información únicamente para organizar y confirmar tu turno.</p>
       ${state.selectedSlot && b && s ? `<div class="booking-quick-summary"><strong>${h(b.display_name)}</strong><span>${h(s.name)} · ${h(fmtDate(state.selectedSlot))} · ${h(fmtHour(state.selectedSlot))}</span></div>` : ''}
@@ -276,10 +282,13 @@ async function loadIdentity() {
 }
 
 let refreshInFlight = false;
-async function reload() {
+async function reload(preserveBookingForm = false) {
   if (!supabase || refreshInFlight) return;
   refreshInFlight = true;
-  try { await fetchPublic(); await fetchStaffData(); render(); }
+  try {
+    await fetchPublic(); await fetchStaffData();
+    if (!preserveBookingForm || state.page !== 'booking') render();
+  }
   catch (error) { console.error(error); notify(error.message || 'No se pudieron actualizar los datos.', true); }
   finally { refreshInFlight = false; }
 }
@@ -288,12 +297,53 @@ function startRealtime() {
   if (!supabase) return;
   if (realtime) supabase.removeChannel(realtime);
   realtime = supabase.channel('barberpro-live-' + (state.user?.id || 'public'))
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'bookings' }, () => reload())
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'work_days' }, () => { reload(); if (state.page === 'booking') loadSlots(); })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'blocked_hours' }, () => { reload(); if (state.page === 'booking') loadSlots(); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'bookings' }, () => { reload(true); refreshAvailability(); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'work_days' }, () => { reload(true); refreshAvailability(); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'blocked_hours' }, () => { reload(true); refreshAvailability(); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'barbers' }, () => reload())
     .subscribe();
 }
+
+// Volver a consultar Supabase sin desmontar el formulario que el cliente esta llenando.
+// Las citas canceladas ya no ocupan el horario: available_slots solo excluye
+// las que siguen en estado 'confirmed'.
+async function refreshAvailability() {
+  if (state.page !== 'booking' || !state.selectedBarber || !state.selectedService
+      || !supabase || state.slotsLoading) return;
+  const request = ++availabilityRefreshRequest;
+  const selectionRequest = slotsRequest;
+  const barberId = state.selectedBarber, serviceId = state.selectedService, day = state.selectedDay;
+  try {
+    const [slots, schedule] = await Promise.all([
+      supabase.rpc('available_slots', { p_barber_id: barberId, p_service_id: serviceId, p_day: day }),
+      supabase.from('work_days').select('opens_at,closes_at')
+        .eq('barber_id', barberId).eq('work_date', day).eq('is_day_off', false).maybeSingle(),
+    ]);
+    if (slots.error) throw slots.error;
+    if (schedule.error) throw schedule.error;
+    if (request !== availabilityRefreshRequest || selectionRequest !== slotsRequest
+        || state.page !== 'booking' || state.selectedBarber !== barberId
+        || state.selectedService !== serviceId || state.selectedDay !== day) return;
+    const freshSlots = fullHourSlots(slots.data, schedule.data);
+    state.availableSlots = freshSlots;
+    if (state.selectedSlot && !freshSlots.some(x => x.start_at === state.selectedSlot)) {
+      state.selectedSlot = '';
+      render();
+      notify('La hora seleccionada ya no está libre. Elige otro turno.', true);
+      return;
+    }
+    const list = el('booking-available-hours');
+    if (list) list.innerHTML = availableHoursMarkup();
+  } catch (error) {
+    console.error('No se pudo actualizar la disponibilidad:', error);
+  }
+}
+
+// Realtime puede no entregar todos los cambios a visitantes sin sesion.
+// Al volver a la pagina y cada minuto se consulta el estado real de los turnos.
+window.addEventListener('focus', () => refreshAvailability());
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshAvailability(); });
+window.setInterval(() => { if (!document.hidden) refreshAvailability(); }, 60000);
 
 async function loadSlots() {
   const key = ++slotsRequest;
@@ -476,6 +526,7 @@ document.addEventListener('click', async event => {
   if (target.dataset.removeBlock) return action(() => removeBlock(target.dataset.removeBlock));
   if (target.dataset.action) {
     const actionName = target.dataset.action;
+    if (actionName === 'refresh-availability') { refreshAvailability(); return; }
     if (actionName === 'logout') return action(async () => { await supabase.auth.signOut(); state.staff = null; state.user = null; state.page='home'; state.tab='bookings'; await reload(); notify('Sesión cerrada.'); });
     if (actionName === 'all-bookings') { state.searchDay = ''; render(); return; }
     if (actionName === 'cancel-service-edit') { state.editingService = ''; render(); return; }

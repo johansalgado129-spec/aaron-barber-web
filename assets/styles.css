@@ -162,3 +162,7 @@ body{font-size:16px;-webkit-font-smoothing:antialiased;background:radial-gradien
 @keyframes mobileStepReveal{from{opacity:.3;transform:translateY(9px)}to{opacity:1;transform:translateY(0)}}
 @media(max-width:700px){.booking-stage:not(.pending-mobile-step){animation:mobileStepReveal .28s ease-out}}
 @media(max-width:700px){#header-session:not(.has-staff){display:none}}
+/* Horarios: actualización manual accesible sin perder lo escrito en el formulario. */
+.slots-title-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.slots-title-row h3{margin:0}
+.slots-title-row .btn{min-height:42px}

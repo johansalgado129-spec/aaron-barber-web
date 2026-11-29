@@ -21,8 +21,12 @@ const state = {
   availableSlots: [], slotsLoading: false, lastBooking: null,
   editingService: '', editingBarber: '', scheduleBarber: '', scheduleDate: dateColombia(),
   busy: false, error: '', info: '', searchDay: '',
+  managementAvailable: false, managementCredential: null, managedBooking: null,
+  managementLoading: false, managementError: '', managementMode: 'view',
+  managementDay: dateColombia(), managementSlots: [], managementSlot: '',
+  managementSlotsLoading: false, managementLastAction: '',
 };
-let toastTimer, slotsRequest = 0, realtime;
+let toastTimer, slotsRequest = 0, managementSlotsRequest = 0, realtime;
 const role = () => state.staff?.role || '';
 const barberById = id => state.barbers.find(b => b.id === id);
 const serviceById = id => state.services.find(s => s.id === id);
@@ -31,6 +35,28 @@ const photo = b => (typeof b?.photo_url === 'string' && b.photo_url.startsWith('
 const avatar = b => `<div class="avatar">${photo(b)}</div>`;
 const statusClass = status => status === 'cancelled' ? ' cancelled' : status === 'completed' ? ' completed' : '';
 const statusText = status => ({ confirmed: 'Confirmada', cancelled: 'Cancelada', completed: 'Atendida' }[status] || status);
+const managementPath = () => `${window.location.origin}${window.location.pathname}`;
+const privateManagementUrl = booking => `${managementPath()}#gestionar=${booking.id}.${booking.management_token}`;
+const managementHash = hash => {
+  const match = /^#gestionar=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.([0-9a-f]{64})$/i.exec(hash || '');
+  return match ? { id: match[1], token: match[2] } : null;
+};
+const isManagementHash = () => window.location.hash.startsWith('#gestionar');
+const fullHourSlots = (slots, schedule) => {
+  if (!schedule) return [];
+  const toMinutes = time => {
+    const [hour, minute] = String(time).split(':').map(Number);
+    return hour * 60 + minute;
+  };
+  const clock = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'America/Bogota', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  });
+  const open = toMinutes(schedule.opens_at), close = toMinutes(schedule.closes_at);
+  return (slots || []).filter(({ start_at }) => {
+    const start = toMinutes(clock.format(new Date(start_at)));
+    return start >= open && start + 60 <= close && (start - open) % 60 === 0;
+  });
+};
 
 function notify(message, bad = false) {
   const node = el('toast'); node.textContent = message; node.className = `toast show${bad ? ' bad' : ''}`;
@@ -40,6 +66,12 @@ function notify(message, bad = false) {
 function nav(page) {
   if (page === 'admin' && role() !== 'admin') page = 'login';
   if (page === 'barber' && role() !== 'barber') page = 'login';
+  if (page === 'manage') {
+    state.managementCredential = managementHash(window.location.hash);
+    if (state.managementCredential) return loadManagedBooking();
+    state.managedBooking = null;
+    state.managementLastAction = '';
+  } else if (isManagementHash()) window.history.replaceState(null, '', managementPath());
   state.page = page; render(); window.scrollTo({ top: 0, behavior: 'smooth' });
   if (page === 'booking') loadSlots();
 }
@@ -48,7 +80,8 @@ function renderHeader() {
   el('year').textContent = new Date().getFullYear();
   const link = (text, page) => `<button class="nav-link${state.page === page ? ' active' : ''}" data-nav="${page}">${text}</button>`;
   const dashboard = role() === 'admin' ? link('Administración', 'admin') : role() === 'barber' ? link('Mi agenda', 'barber') : '';
-  el('nav').innerHTML = link('Inicio', 'home') + link('Reservar', 'booking') + dashboard;
+  el('nav').innerHTML = link('Inicio', 'home') + link('Reservar', 'booking')
+    + (state.managementAvailable ? link('Gestionar mi cita', 'manage') : '') + dashboard;
   el('header-session').innerHTML = state.staff
     ? `<div class="header-actions"><span class="small-nav-user">${h(state.staff.full_name)}</span><button class="btn btn-ghost btn-sm" data-action="logout">Salir</button></div>`
     : `<div class="header-actions"><button class="btn btn-outline btn-sm" data-nav="login">Acceso personal</button></div>`;
@@ -58,10 +91,10 @@ function render() {
   renderHeader();
   const pages = {
     home: homePage, booking: bookingPage, confirmed: confirmedPage,
-    login: authPage, admin: adminPage, barber: barberPage,
+    login: authPage, admin: adminPage, barber: barberPage, manage: managePage,
   };
   el('app').innerHTML = (pages[state.page] || homePage)();
-  document.title = `${state.page === 'home' ? 'Bienvenido' : state.page === 'booking' ? 'Reserva una cita' : state.page === 'admin' ? 'Administración' : state.page === 'barber' ? 'Agenda' : 'Acceso'} | ${business}`;
+  document.title = `${state.page === 'home' ? 'Bienvenido' : state.page === 'booking' ? 'Reserva una cita' : state.page === 'manage' ? 'Gestionar mi cita' : state.page === 'admin' ? 'Administración' : state.page === 'barber' ? 'Agenda' : 'Acceso'} | ${business}`;
 }
 
 function homePage() {
@@ -114,9 +147,40 @@ function bookingPage() {
 function confirmedPage() {
   const b = state.lastBooking;
   if (!b) return `<div class="page"><div class="container">${empty('No hay una confirmación abierta', 'Puedes empezar una nueva reserva desde la página de inicio.')}<p><button class="btn" data-nav="booking">Reservar</button></p></div></div>`;
-  const message = bookingMessage(b, business);
+  const message = bookingMessage(b, business) + (state.managementAvailable
+    ? `\n\nCambiar o cancelar cita: ${managementPath()}#gestionar\nEl cliente necesita su enlace privado para autorizar el cambio.` : '');
+  const canManage = state.managementAvailable && !!b.management_token;
+  const personalUrl = canManage ? privateManagementUrl(b) : '';
+  const saveMessage = canManage ? `Guarda este enlace privado para reagendar o cancelar tu reserva en ${business}. No lo compartas con otras personas.\n\n${personalUrl}` : '';
   return `<div class="page"><div class="container"><div class="confirmed-shell"><div class="confirmed-panel"><p class="eyebrow">Reserva registrada correctamente</p><h2>Tu turno está confirmado.</h2><p class="muted">La cita ya quedó guardada y aparece en la agenda del barbero. Ahora envía el mensaje de confirmación por WhatsApp al establecimiento.</p><p class="booking-reference">${h(b.id.slice(0, 8).toUpperCase())}</p><div class="summary-line"><span>Barbero</span><strong>${h(b.barber_name)}</strong></div><div class="summary-line"><span>Servicio</span><strong>${h(b.service_name)}</strong></div><div class="summary-line"><span>Día</span><strong>${h(fmtDate(b.start_at))}</strong></div><div class="summary-line"><span>Hora</span><strong>${h(fmtHour(b.start_at))}</strong></div><div class="summary-line"><span>Valor</span><strong>${fmtServicePrice(b)}</strong></div>
-  <h3>Mensaje para WhatsApp</h3><div class="wa-preview">${h(message)}</div><a class="btn btn-block" href="${h(waLink(adminWhatsApp, message))}" target="_blank" rel="noopener noreferrer">Abrir WhatsApp y enviar la cita</a><p class="small-note">WhatsApp abrirá el chat con el mensaje listo. Debes pulsar «Enviar» para entregarlo. Aunque no lo envíes, el turno ya está reservado.</p><div class="form-actions"><button class="btn btn-outline" data-action="new-booking">Hacer otra reserva</button><button class="btn btn-ghost" data-nav="home">Volver al inicio</button></div></div></div></div></div>`;
+  <h3>Mensaje para WhatsApp de la barbería</h3><div class="wa-preview">${h(message)}</div><a class="btn btn-block" href="${h(waLink(adminWhatsApp, message))}" target="_blank" rel="noopener noreferrer">Abrir WhatsApp y enviar la cita</a><p class="small-note">WhatsApp abrirá el chat con el mensaje listo. Debes pulsar «Enviar» para entregarlo. Aunque no lo envíes, el turno ya está reservado.</p>
+  ${canManage ? `<div class="private-link-panel"><h3>¿Necesitas reagendar o cancelar?</h3><p class="muted small-note">Este enlace es exclusivo de tu reserva. Guárdalo para poder cambiar de día o cancelar sin llamar a la barbería. No lo incluimos en el mensaje al negocio.</p><div class="form-actions"><a class="btn btn-outline" href="${h(personalUrl)}">Reagendar o cancelar mi cita</a><button class="btn btn-ghost" data-action="copy-private-link">Copiar enlace privado</button><a class="btn btn-ghost" target="_blank" rel="noopener noreferrer" href="${h(waLink(b.customer_phone, saveMessage))}">Guardar enlace en mi WhatsApp</a></div><p class="small-note">Para reagendar, solicita el cambio por lo menos 12 horas antes de tu cita. El nuevo horario también debe estar a más de 12 horas.</p></div>` : `<p class="notice">Para cambiar o cancelar esta reserva, comunícate con la barbería por WhatsApp.</p>`}
+  <div class="form-actions"><button class="btn btn-outline" data-action="new-booking">Hacer otra reserva</button><button class="btn btn-ghost" data-nav="home">Volver al inicio</button></div></div></div></div></div>`;
+}
+
+function managePage() {
+  const b = state.managedBooking;
+  const credentials = state.managementCredential;
+  const today = dateColombia(), max = plusDays(today, settings.bookingDaysAhead || 60);
+  if (!state.managementAvailable) return `<div class="page"><div class="container"><div class="confirmed-shell"><div class="confirmed-panel">${empty('Gestión de citas pendiente de activación', 'La barbería debe completar la actualización de la base de datos para habilitar esta opción.')}</div></div></div></div>`;
+  const intro = `<p class="eyebrow">Tu reserva, bajo tu control</p><h1 class="page-title">Reagendar o cancelar una cita</h1><p class="page-subtitle">Para proteger tu información, solo puedes gestionar la reserva vinculada a tu enlace privado.</p>`;
+  if (!credentials) return `<div class="page"><div class="container"><div class="confirmed-shell">${intro}<div class="booking-panel" style="margin-top:24px"><h2>Abre tu enlace privado</h2><p class="muted">Pega aquí el enlace que recibiste cuando confirmaste tu cita. Un número de reserva por sí solo no da permiso para cancelarla.</p><form id="management-form"><div class="field"><label for="private-booking-link">Enlace privado de tu cita</label><input type="text" name="private_link" id="private-booking-link" placeholder="Pega aquí tu enlace de gestión" autocomplete="off" required></div><div class="form-actions"><button class="btn" type="submit">Buscar mi cita</button></div></form><p class="small-note">Si no guardaste tu enlace, contacta a la barbería para que te ayude. Nunca compartas tu enlace privado públicamente.</p></div></div></div></div>`;
+  if (state.managementLoading) return `<div class="page"><div class="container">${intro}<p class="muted" style="margin-top:25px">Consultando tu reserva…</p></div></div>`;
+  if (state.managementError || !b) return `<div class="page"><div class="container"><div class="confirmed-shell">${intro}<p class="notice error" style="margin-top:24px">${h(state.managementError || 'No encontramos esta cita con el enlace suministrado.')}</p><div class="form-actions"><button class="btn btn-outline" data-action="clear-private-link">Introducir otro enlace</button></div></div></div></div>`;
+  const active = b.booking_status === 'confirmed';
+  const noticeHours = 12 * 60 * 60 * 1000;
+  const canReschedule = active && new Date(b.booked_start).getTime() >= Date.now() + noticeHours;
+  const summary = `<div class="summary-line"><span>Cliente</span><strong>${h(b.customer_name)}</strong></div><div class="summary-line"><span>Barbero</span><strong>${h(b.selected_barber)}</strong></div><div class="summary-line"><span>Servicio</span><strong>${h(b.selected_service)}</strong></div><div class="summary-line"><span>Fecha</span><strong>${h(fmtDate(b.booked_start))}</strong></div><div class="summary-line"><span>Hora</span><strong>${h(fmtHour(b.booked_start))} – ${h(fmtHour(b.booked_end))}</strong></div><div class="summary-line"><span>Estado</span><strong>${h(statusText(b.booking_status))}</strong></div>`;
+  const actionText = state.managementLastAction === 'cancelled' ? 'cancelled' : 'rescheduled';
+  const notifyMessage = bookingMessage({ id:b.booking_id, customer_name:b.customer_name, customer_phone:b.customer_phone, barber_name:b.selected_barber, service_name:b.selected_service, start_at:b.booked_start, price_cop:b.final_price_cop }, business, actionText);
+  return `<div class="page"><div class="container"><div class="confirmed-shell">${intro}<div class="confirmed-panel" style="margin-top:25px"><h2>Tu cita con ${h(b.selected_barber)}</h2><p class="booking-reference">${h(b.booking_id.slice(0, 8).toUpperCase())}</p>${summary}
+  ${state.managementLastAction ? `<p class="notice success" style="margin-top:22px">${state.managementLastAction === 'cancelled' ? 'Tu cita fue cancelada y el horario quedó libre.' : 'Tu cita fue reagendada correctamente.'} Puedes avisarle a la barbería por WhatsApp.</p><a class="btn btn-outline" target="_blank" rel="noopener noreferrer" href="${h(waLink(adminWhatsApp, notifyMessage))}">Avisar el cambio por WhatsApp</a>` : ''}
+  ${active ? `<div class="form-actions"><button class="btn btn-outline" data-action="start-client-reschedule" ${!canReschedule ? 'disabled' : ''}>Cambiar fecha u hora</button><button class="btn btn-danger" data-action="client-cancel-booking">Cancelar esta cita</button><button class="btn btn-ghost" data-action="copy-management-link">Copiar mi enlace</button></div>
+  ${!canReschedule ? '<p class="small-note">Para reagendar debes solicitarlo al menos 12 horas antes de tu cita actual. Si necesitas ayuda, contacta a la barbería.</p>' : ''}
+  ${state.managementMode === 'reschedule' && canReschedule ? `<div class="booking-stage"><h3>Elige otro horario de una hora</h3><p class="small-note">Solo podrás elegir fechas y horas disponibles que comiencen con al menos 12 horas de anticipación.</p><div class="field"><label for="management-day">Nueva fecha</label><input id="management-day" type="date" min="${h(today)}" max="${h(max)}" value="${h(state.managementDay)}"></div>
+    ${state.managementSlotsLoading ? '<p class="muted">Consultando horas libres…</p>' : state.managementSlots.length ? `<div class="slot-grid">${state.managementSlots.map(s => `<button class="slot${state.managementSlot === s.start_at ? ' selected' : ''}" data-choose-management-slot="${h(s.start_at)}">${h(fmtHour(s.start_at))}</button>`).join('')}</div>` : empty('No hay turnos disponibles', 'Prueba otro día o consulta con la barbería.')}
+    <div class="form-actions"><button class="btn" data-action="save-client-reschedule" ${!state.managementSlot ? 'disabled' : ''}>Confirmar nueva hora</button><button class="btn btn-ghost" data-action="cancel-client-reschedule">Volver</button></div></div>` : ''}` : `<p class="notice" style="margin-top:22px">Esta cita ya está ${b.booking_status === 'cancelled' ? 'cancelada' : 'finalizada'} y no se puede modificar.</p>`}
+  </div></div></div></div>`;
 }
 
 function authPage() {
@@ -219,24 +283,60 @@ async function loadSlots() {
     if (slots.error) throw slots.error;
     if (schedule.error) throw schedule.error;
     if (key !== slotsRequest) return;
-    // Solo se ofrecen ciclos de 60 minutos desde la apertura real de la jornada.
-    // La validación definitiva de duración y solapamientos ocurre en el SQL de Supabase.
-    const toMinutes = time => {
-      const [hour, minute] = String(time).split(':').map(Number);
-      return hour * 60 + minute;
-    };
-    const localClock = new Intl.DateTimeFormat('en-GB', {
-      timeZone: 'America/Bogota', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-    });
-    const opening = schedule.data ? toMinutes(schedule.data.opens_at) : null;
-    const closing = schedule.data ? toMinutes(schedule.data.closes_at) : null;
-    state.availableSlots = (slots.data || []).filter(({ start_at }) => {
-      if (opening === null || closing === null) return false;
-      const start = toMinutes(localClock.format(new Date(start_at)));
-      return start >= opening && start + 60 <= closing && (start - opening) % 60 === 0;
-    });
+    state.availableSlots = fullHourSlots(slots.data, schedule.data);
   } catch (error) { if (key === slotsRequest) notify(error.message || 'No se pudo consultar la agenda.', true); }
   finally { if (key === slotsRequest) { state.slotsLoading = false; render(); } }
+}
+
+async function checkCustomerManagement() {
+  const { data, error } = await supabase.rpc('customer_management_ready');
+  // Si el propietario aun no ha ejecutado la migracion, las reservas actuales
+  // siguen funcionando y la opcion de autogestion permanece oculta.
+  state.managementAvailable = !error && data === true;
+}
+
+async function loadManagedBooking() {
+  const credentials = state.managementCredential;
+  state.page = 'manage';
+  state.managedBooking = null;
+  state.managementError = '';
+  state.managementMode = 'view';
+  if (!credentials || !state.managementAvailable) { render(); return; }
+  state.managementLoading = true; render();
+  try {
+    const { data, error } = await supabase.rpc('customer_booking_info', {
+      p_booking_id: credentials.id, p_management_token: credentials.token,
+    });
+    if (error) throw error;
+    if (!data?.length) throw new Error('Enlace privado no válido. Comprueba que hayas copiado el enlace completo.');
+    state.managedBooking = data[0];
+    state.managementDay = dateColombia(new Date(data[0].booked_start));
+    state.managementSlot = '';
+  } catch (error) { state.managementError = error.message || 'No pudimos consultar tu cita.'; }
+  finally { state.managementLoading = false; render(); }
+}
+
+async function loadManagedSlots() {
+  const b = state.managedBooking, key = ++managementSlotsRequest;
+  state.managementSlots = []; state.managementSlot = '';
+  if (!b || !state.managementCredential || b.booking_status !== 'confirmed') { render(); return; }
+  state.managementSlotsLoading = true; render();
+  try {
+    const [slots, schedule] = await Promise.all([
+      supabase.rpc('available_slots', {
+        p_barber_id: b.barber_id, p_service_id: b.service_id, p_day: state.managementDay,
+      }),
+      supabase.from('work_days').select('opens_at,closes_at')
+        .eq('barber_id', b.barber_id).eq('work_date', state.managementDay)
+        .eq('is_day_off', false).maybeSingle(),
+    ]);
+    if (slots.error) throw slots.error;
+    if (schedule.error) throw schedule.error;
+    if (key !== managementSlotsRequest) return;
+    state.managementSlots = fullHourSlots(slots.data, schedule.data)
+      .filter(s => new Date(s.start_at).getTime() >= Date.now() + 12 * 60 * 60 * 1000);
+  } catch (error) { if (key === managementSlotsRequest) notify(error.message || 'No pudimos consultar nuevas horas.', true); }
+  finally { if (key === managementSlotsRequest) { state.managementSlotsLoading = false; render(); } }
 }
 
 function statsCards(bookings) {
@@ -308,7 +408,7 @@ function barberProfile(b) {
 
 // --------- Acciones ---------
 document.addEventListener('click', async event => {
-  const target = event.target.closest('[data-nav],[data-choose-barber],[data-choose-service],[data-choose-slot],[data-tab],[data-auth-mode],[data-action],[data-edit-service],[data-toggle-service],[data-edit-barber],[data-toggle-barber],[data-revoke-invite],[data-cancel-booking],[data-reschedule-booking],[data-complete-booking],[data-remove-block]');
+  const target = event.target.closest('[data-nav],[data-choose-barber],[data-choose-service],[data-choose-slot],[data-choose-management-slot],[data-tab],[data-auth-mode],[data-action],[data-edit-service],[data-toggle-service],[data-edit-barber],[data-toggle-barber],[data-revoke-invite],[data-cancel-booking],[data-reschedule-booking],[data-complete-booking],[data-remove-block]');
   if (!target) return;
   if (target.dataset.nav) { nav(target.dataset.nav); return; }
   if (target.dataset.chooseBarber) {
@@ -317,6 +417,7 @@ document.addEventListener('click', async event => {
   }
   if (target.dataset.chooseService) { state.selectedService = target.dataset.chooseService; loadSlots(); return; }
   if (target.dataset.chooseSlot) { state.selectedSlot = target.dataset.chooseSlot; render(); return; }
+  if (target.dataset.chooseManagementSlot) { state.managementSlot = target.dataset.chooseManagementSlot; render(); return; }
   if (target.dataset.tab) { state.tab = target.dataset.tab; state.searchDay = ''; render(); return; }
   if (target.dataset.authMode) { state.authMode = target.dataset.authMode; state.info = ''; render(); return; }
   if (target.dataset.editService) { state.editingService = target.dataset.editService; render(); return; }
@@ -335,6 +436,18 @@ document.addEventListener('click', async event => {
     if (actionName === 'cancel-service-edit') { state.editingService = ''; render(); return; }
     if (actionName === 'cancel-barber-edit') { state.editingBarber = ''; render(); return; }
     if (actionName === 'new-booking') { state.lastBooking = null; state.selectedSlot = ''; state.page='booking'; loadSlots(); return; }
+    if (actionName === 'copy-private-link' && state.lastBooking?.management_token) return action(() => copyPrivateLink(privateManagementUrl(state.lastBooking)));
+    if (actionName === 'copy-management-link' && state.managementCredential) return action(() => copyPrivateLink(privateManagementUrl({id:state.managementCredential.id,management_token:state.managementCredential.token})));
+    if (actionName === 'clear-private-link') {
+      state.managementCredential = null; state.managedBooking = null; state.managementError = '';
+      state.managementLastAction = ''; window.history.replaceState(null, '', managementPath() + '#gestionar'); render(); return;
+    }
+    if (actionName === 'start-client-reschedule') {
+      state.managementMode = 'reschedule'; state.managementLastAction = ''; loadManagedSlots(); return;
+    }
+    if (actionName === 'cancel-client-reschedule') { state.managementMode = 'view'; state.managementSlot = ''; render(); return; }
+    if (actionName === 'save-client-reschedule') return action(submitCustomerReschedule);
+    if (actionName === 'client-cancel-booking') return action(submitCustomerCancellation);
     if (actionName === 'remove-schedule') return action(removeSchedule);
   }
 });
@@ -344,21 +457,37 @@ document.addEventListener('change', event => {
     state.selectedDay = event.target.value;
     if (state.selectedDay) loadSlots(); return;
   }
+  if (event.target.id === 'management-day') {
+    state.managementDay = event.target.value;
+    if (state.managementDay) loadManagedSlots(); return;
+  }
   if (event.target.id === 'filter-bookings') { state.searchDay = event.target.value; render(); return; }
   if (event.target.id === 'schedule-date') { state.scheduleDate = event.target.value; render(); return; }
   if (event.target.id === 'schedule-barber') { state.scheduleBarber = event.target.value; render(); return; }
 });
 
 document.addEventListener('submit', event => {
-  if (!['booking-form','auth-form','service-form','invite-form','barber-edit-form','schedule-form','block-form','profile-form','password-form'].includes(event.target.id)) return;
+  if (!['booking-form','management-form','auth-form','service-form','invite-form','barber-edit-form','schedule-form','block-form','profile-form','password-form'].includes(event.target.id)) return;
   event.preventDefault();
   const form = event.target;
   const routes = {
     'booking-form': submitBooking, 'auth-form': submitAuth, 'service-form': saveService,
+    'management-form': submitPrivateLink,
     'invite-form': createInvite, 'barber-edit-form': saveBarber, 'schedule-form': saveSchedule,
     'block-form': saveBlock, 'profile-form': saveProfile, 'password-form': updatePassword,
   };
   action(() => routes[form.id](form));
+});
+
+window.addEventListener('hashchange', async () => {
+  if (!isManagementHash()) return;
+  state.managementCredential = managementHash(window.location.hash);
+  state.managementLastAction = '';
+  state.managementError = '';
+  state.managedBooking = null;
+  if (state.managementCredential) await loadManagedBooking();
+  else { state.page = 'manage'; render(); }
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 });
 
 async function action(fn) {
@@ -381,7 +510,7 @@ async function submitBooking(form) {
   if (name.length < 3 || name.length > 90 || !validPhone(phone) || fields.get('privacy') !== 'on') {
     throw new Error('Revisa tu nombre, celular y autorización de tratamiento de datos.');
   }
-  const { data, error } = await supabase.rpc('create_public_booking', {
+  const { data, error } = await supabase.rpc(state.managementAvailable ? 'create_public_booking_secure' : 'create_public_booking', {
     p_barber_id: state.selectedBarber, p_service_id: state.selectedService,
     p_start_at: state.selectedSlot, p_customer_name: name, p_customer_phone: phone,
   });
@@ -392,6 +521,7 @@ async function submitBooking(form) {
     id: result.booking_id, customer_name: name, customer_phone: phone,
     barber_name: result.selected_barber, service_name: result.selected_service,
     start_at: result.booked_start, price_cop: result.final_price_cop,
+    management_token: result.management_token || null,
     price_max_cop: serviceById(state.selectedService)?.price_max_cop ?? null,
   };
   state.page = 'confirmed';
@@ -399,6 +529,52 @@ async function submitBooking(form) {
   await reload();
   window.scrollTo({ top: 0, behavior: 'smooth' });
   notify('La reserva se guardó. El turno ya está ocupado.');
+}
+
+async function copyPrivateLink(url) {
+  try {
+    await navigator.clipboard.writeText(url);
+    notify('Enlace privado copiado. Guárdalo para gestionar esta cita.');
+  } catch (_error) {
+    window.prompt('Copia tu enlace privado y guárdalo:', url);
+  }
+}
+
+async function submitPrivateLink(form) {
+  const value = String(new FormData(form).get('private_link') || '').trim();
+  const hash = value.includes('#') ? '#' + value.split('#').pop() : '#gestionar=' + value;
+  const credentials = managementHash(hash);
+  if (!credentials) throw new Error('Pega el enlace privado completo que recibiste al confirmar tu cita.');
+  state.managementCredential = credentials;
+  state.managementLastAction = '';
+  if (window.location.hash !== hash) window.location.hash = hash;
+  else await loadManagedBooking();
+}
+
+async function submitCustomerCancellation() {
+  const credentials = state.managementCredential;
+  if (!credentials || !state.managedBooking) throw new Error('Abre primero tu enlace privado.');
+  if (!window.confirm('¿Seguro que quieres cancelar esta cita? El horario quedará disponible para otra persona.')) return;
+  const { error } = await supabase.rpc('customer_cancel_booking', {
+    p_booking_id: credentials.id, p_management_token: credentials.token,
+  });
+  if (error) throw error;
+  state.managementLastAction = 'cancelled';
+  await loadManagedBooking();
+  notify('La cita quedó cancelada.');
+}
+
+async function submitCustomerReschedule() {
+  const credentials = state.managementCredential;
+  if (!credentials || !state.managementSlot) throw new Error('Selecciona un nuevo horario libre.');
+  const { error } = await supabase.rpc('customer_reschedule_booking', {
+    p_booking_id: credentials.id, p_management_token: credentials.token,
+    p_new_start: state.managementSlot,
+  });
+  if (error) { await loadManagedSlots(); throw error; }
+  state.managementLastAction = 'rescheduled';
+  await loadManagedBooking();
+  notify('Tu cita fue reagendada correctamente.');
 }
 
 async function submitAuth(form) {
@@ -623,7 +799,12 @@ async function init() {
     await loadIdentity();
     await fetchPublic();
     await fetchStaffData();
-    render();
+    await checkCustomerManagement();
+    if (isManagementHash()) {
+      state.managementCredential = managementHash(window.location.hash);
+      if (state.managementCredential) await loadManagedBooking();
+      else { state.page = 'manage'; render(); }
+    } else render();
     supabase.auth.onAuthStateChange((event) => {
       if (event === 'PASSWORD_RECOVERY') {
         state.page = 'login'; state.authMode = 'password'; state.info = '';

@@ -435,7 +435,10 @@ document.addEventListener('click', async event => {
     if (actionName === 'all-bookings') { state.searchDay = ''; render(); return; }
     if (actionName === 'cancel-service-edit') { state.editingService = ''; render(); return; }
     if (actionName === 'cancel-barber-edit') { state.editingBarber = ''; render(); return; }
-    if (actionName === 'new-booking') { state.lastBooking = null; state.selectedSlot = ''; state.page='booking'; loadSlots(); return; }
+    if (actionName === 'new-booking') {
+      if (isManagementHash()) window.history.replaceState(null, '', managementPath());
+      state.lastBooking = null; state.selectedSlot = ''; state.page='booking'; loadSlots(); return;
+    }
     if (actionName === 'copy-private-link' && state.lastBooking?.management_token) return action(() => copyPrivateLink(privateManagementUrl(state.lastBooking)));
     if (actionName === 'copy-management-link' && state.managementCredential) return action(() => copyPrivateLink(privateManagementUrl({id:state.managementCredential.id,management_token:state.managementCredential.token})));
     if (actionName === 'clear-private-link') {
@@ -527,6 +530,11 @@ async function submitBooking(form) {
   state.page = 'confirmed';
   state.selectedSlot = '';
   await reload();
+  // Guardar temporalmente el enlace privado en la barra de direcciones permite
+  // al cliente recuperar su reserva tras actualizar la pagina.
+  if (state.lastBooking.management_token) {
+    window.history.replaceState(null, '', privateManagementUrl(state.lastBooking));
+  }
   window.scrollTo({ top: 0, behavior: 'smooth' });
   notify('La reserva se guardó. El turno ya está ocupado.');
 }

@@ -113,3 +113,39 @@ select status, count(*) as cantidad
   from public.bookings
  group by status
  order by status;
+
+-- Para las ultimas citas futuras canceladas, indica por que una hora
+-- podria seguir sin aparecer (sin exponer telefonos ni nombres de clientes).
+select b.barber_name as barbero,
+       (b.start_at at time zone 'America/Bogota') as hora_local,
+       exists (
+         select 1 from public.bookings c
+          where c.id <> b.id and c.barber_id = b.barber_id
+            and c.status = 'confirmed'
+            and tstzrange(c.start_at, c.end_at, '[)') &&
+                tstzrange(b.start_at, b.end_at, '[)')
+       ) as ocupada_por_otra_cita,
+       exists (
+         select 1 from public.blocked_hours h
+          where h.barber_id = b.barber_id
+            and tstzrange(h.start_at, h.end_at, '[)') &&
+                tstzrange(b.start_at, b.end_at, '[)')
+       ) as bloqueada_manualmente,
+       exists (
+         select 1 from public.work_days d
+          where d.barber_id = b.barber_id
+            and d.work_date = (b.start_at at time zone 'America/Bogota')::date
+            and not d.is_day_off
+            and (b.start_at at time zone 'America/Bogota')::time >= d.opens_at
+            and (b.end_at at time zone 'America/Bogota')::time <= d.closes_at
+       ) as jornada_abierta,
+       exists (
+         select 1 from public.available_slots(
+           b.barber_id, b.service_id,
+           (b.start_at at time zone 'America/Bogota')::date
+         ) slot where slot.start_at = b.start_at
+       ) as turno_reservable_ahora
+  from public.bookings b
+ where b.status = 'cancelled' and b.start_at > now()
+ order by b.updated_at desc
+ limit 15;

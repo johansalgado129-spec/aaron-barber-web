@@ -192,8 +192,8 @@ body{background:var(--bg)}
 .wordmark{gap:9px;transition:opacity .2s;flex-shrink:0}
 .wordmark:hover{opacity:.84}
 .official-monogram,.official-wordmark{display:block;flex-shrink:0;background-image:url(./aaron-logo.webp);background-repeat:no-repeat;mix-blend-mode:screen}
-.official-monogram{width:51px;height:51px;background-size:202% auto;background-position:center 31%}
-.official-wordmark{width:146px;aspect-ratio:3.42;background-size:126% auto;background-position:center 72.8%}
+.official-monogram{width:51px;height:51px;background-size:195% auto;background-position:center 30.6%}
+.official-wordmark{width:146px;aspect-ratio:3.02;background-size:122% auto;background-position:center 73%}
 .visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .nav-link{position:relative;transition:color .2s}
 .nav-link::after{content:"";display:block;position:absolute;bottom:0;height:1px;left:0;right:0;background:var(--gold);transform:scaleX(0);transition:transform .2s}

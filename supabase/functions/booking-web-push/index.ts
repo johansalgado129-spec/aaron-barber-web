@@ -166,14 +166,28 @@ Deno.serve(async (req: Request) => {
     let sent = 0, failed = 0, skipped = 0;
     for (const row of data || []) {
       // Revalidacion frente a cancelaciones o reagendamientos ocurridos tras reclamar.
-      const { data: current, error: readError } = await db.from("bookings")
-        .select("status,start_at").eq("id", row.booking_id).maybeSingle();
-      if (readError || !current || current.status !== "confirmed" ||
-          new Date(current.start_at).getTime() !== new Date(row.start_at).getTime()) {
+      // Validacion de la reserva mediante RPC privada.
+      // El rol service_role no tiene SELECT directo sobre public.bookings en
+      // este proyecto: no hay que confundir falta de permiso con cita cancelada.
+      const { data: stillCurrent, error: validationError } = await db.rpc(
+        "booking_push_claim_is_current",
+        { p_booking_id: row.booking_id, p_start_at: row.start_at }
+      );
+      if (validationError) {
+        failed++;
+        console.error("No se pudo revalidar el recordatorio", validationError.code,
+          validationError.message);
+        await db.rpc("finish_booking_push", {
+          p_subscription_id: row.subscription_id, p_start_at: row.start_at,
+          p_status: "failed", p_error: "Error temporal al validar la reserva"
+        });
+        continue;
+      }
+      if (stillCurrent !== true) {
         skipped++;
         await db.rpc("finish_booking_push", {
-          p_subscription_id: row.subscription_id,p_start_at: row.start_at,
-          p_status: "gone",p_error: "Reserva ya no vigente"
+          p_subscription_id: row.subscription_id, p_start_at: row.start_at,
+          p_status: "gone", p_error: "La cita fue cancelada, modificada o ya comenzo"
         });
         continue;
       }

@@ -65,29 +65,39 @@ async function configureVapid() {
 function adminDb() {
   return createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
 }
-function payloadFor(row: any, test: boolean) {
-  const date = new Date(row.start_at).toLocaleString("es-CO", {
-    timeZone: "America/Bogota", hour: "numeric", minute: "2-digit",
-    day: "numeric", month: "long", hour12: true
+function payloadFor(row: any, kind: "test" | "confirmation" | "reminder") {
+  const localDate = new Date(row.start_at);
+  const date = localDate.toLocaleDateString("es-CO", {
+    timeZone:"America/Bogota", day:"numeric", month:"long", year:"numeric"
   });
+  const time = localDate.toLocaleTimeString("es-CO", {
+    timeZone:"America/Bogota", hour:"numeric", minute:"2-digit", hour12:true
+  });
+  const isTest = kind === "test", isConfirmation = kind === "confirmation";
   return JSON.stringify({
-    title: test ? "Prueba de notificaciones — Aaron Barber" : "Tu cita es en dos horas — Aaron Barber",
-    body: test
+    title: isTest ? "Prueba de notificaciones — Aaron Barber"
+      : isConfirmation ? "Cita agendada — Aaron Barber"
+      : "Tu cita es en dos horas — Aaron Barber",
+    body: isTest
       ? "Las notificaciones están activadas en este dispositivo. Tu cita es con " + row.barber_name + "."
-      : "Tu cita con " + row.barber_name + " es hoy a las " +
-        new Date(row.start_at).toLocaleTimeString("es-CO", { timeZone:"America/Bogota", hour:"numeric", minute:"2-digit",hour12:true }) +
-        ". Te esperamos.",
-    tag: test ? "aaron-push-test" : "aaron-reminder-" + row.subscription_id,
+      : isConfirmation
+      ? "Tu cita con " + row.barber_name + " quedó registrada para el " + date + " a las " + time + "."
+      : "Tu cita con " + row.barber_name + " es hoy a las " + time + ". Te esperamos.",
+    tag: isTest ? "aaron-push-test" : isConfirmation
+      ? "aaron-confirm-" + row.booking_id
+      : "aaron-reminder-" + row.subscription_id,
     url: "/aaron-barber-web/",
     timestamp: Date.now(),
   });
 }
-async function send(row: any, test: boolean) {
+async function send(row: any, kind: "test" | "confirmation" | "reminder") {
   const subscription = {
     endpoint: row.endpoint,
     keys: { p256dh: row.p256dh, auth: row.auth }
   };
-  await webpush.sendNotification(subscription, payloadFor(row, test), { TTL: 1800, urgency: "high" });
+  await webpush.sendNotification(subscription, payloadFor(row, kind), {
+    TTL: 1800, urgency: "high"
+  });
 }
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers });
@@ -96,31 +106,51 @@ Deno.serve(async (req: Request) => {
   try { body = await req.json(); }
   catch { return response({ error: "JSON invalido" }, 400); }
   try {
-    if (body?.action === "test") {
-      if (req.headers.get("Origin") !== allowedOrigin) return response({ error: "Origen invalido" }, 403);
+    if (body?.action === "test" || body?.action === "confirmation") {
+      // Solo se permite la suscripción del propio dispositivo y el token privado de la cita.
+      if (req.headers.get("Origin") !== allowedOrigin)
+        return response({ error: "Origen invalido" }, 403);
       const { booking_id, management_token, endpoint } = body;
       if (typeof booking_id !== "string" || typeof management_token !== "string" ||
           typeof endpoint !== "string" || endpoint.length > 1200)
         return response({ error: "Parametros invalidos" }, 400);
+      const isConfirmation = body.action === "confirmation";
       await configureVapid();
       const db = adminDb();
-      const { data, error } = await db.rpc("claim_booking_push_test", {
+      const functionName = isConfirmation
+        ? "claim_booking_push_confirmation" : "claim_booking_push_test";
+      const { data, error } = await db.rpc(functionName, {
         p_booking_id: booking_id, p_management_token: management_token, p_endpoint: endpoint
       });
       if (error) {
-        console.error("claim_booking_push_test", error.code, error.message);
+        console.error(functionName, error.code, error.message);
         return response({
-          error: "No se pudo validar la suscripción en Supabase. Revisa los registros de la función.",
-          code: "DB_TEST_ERROR", database_code: error.code || "unknown"
+          error: "No se pudo validar la suscripcion en Supabase.",
+          code: "DB_PUSH_ERROR", database_code: error.code || "unknown"
         }, 400);
       }
-      if (!data?.length) return response({ error: "No existe suscripcion vigente o debes esperar cinco minutos antes de otra prueba" }, 429);
-      try { await send(data[0], true); return response({ ok: true }); }
-      catch (error: any) {
-        console.error("Error Web Push prueba", error?.statusCode ?? "unknown",
+      if (!data?.length) {
+        // La confirmación se entrega una sola vez por cita y dispositivo.
+        if (isConfirmation) return response({ ok: true, already_sent: true });
+        return response({
+          error: "No existe suscripcion vigente o debes esperar cinco minutos antes de otra prueba"
+        }, 429);
+      }
+      try {
+        await send(data[0], isConfirmation ? "confirmation" : "test");
+        if (isConfirmation) {
+          const { error: finishError } = await db.rpc(
+            "finish_booking_push_confirmation",
+            { p_subscription_id: data[0].subscription_id }
+          );
+          if (finishError) console.error("finish_booking_push_confirmation",finishError.code);
+        }
+        return response({ ok: true, sent: true });
+      } catch (error: any) {
+        console.error("Error Web Push", error?.statusCode ?? "unknown",
           error instanceof Error ? error.message : "");
         return response({
-          error: "El servicio de notificaciones rechazó el envío. Revisa los registros de Edge Functions.",
+          error: "El servicio de notificaciones rechazo el envio.",
           code: "PUSH_SEND_FAILED", push_status: error?.statusCode || null
         }, 502);
       }
@@ -148,7 +178,7 @@ Deno.serve(async (req: Request) => {
         continue;
       }
       try {
-        await send(row, false);
+        await send(row, "reminder");
         sent++;
         await db.rpc("finish_booking_push", {
           p_subscription_id: row.subscription_id,p_start_at: row.start_at,p_status: "sent"

@@ -92,7 +92,7 @@ grant execute on function public.remove_booking_push(uuid,text,text)
 -- y el endpoint de ese mismo dispositivo. Limite: una prueba cada 5 minutos.
 create or replace function public.claim_booking_push_test(
   p_booking_id uuid,p_management_token text,p_endpoint text
-) returns table(subscription_id uuid, endpoint text, p256dh text, auth text,
+) returns table(subscription_id uuid, booking_id uuid, endpoint text, p256dh text, auth text,
                 barber_name text,start_at timestamptz)
 language plpgsql security definer set search_path = public, pg_temp as $$
 begin
@@ -112,7 +112,7 @@ begin
     set last_test_at=now(),updated_at=now()
  from candidate c, public.bookings b
  where p.id=c.id and b.id=p.booking_id
- returning p.id,p.endpoint,p.p256dh,p.auth,b.barber_name,b.start_at;
+ returning p.id,b.id,p.endpoint,p.p256dh,p.auth,b.barber_name,b.start_at;
 end;
 $$;
 revoke all on function public.claim_booking_push_test(uuid,text,text) from public,anon,authenticated;
@@ -122,8 +122,8 @@ grant execute on function public.claim_booking_push_test(uuid,text,text) to serv
 -- Reintentos cortos ante fallos transitorios. Si la cita cambia de fecha,
 -- se crea automaticamente un recordatorio nuevo para la nueva hora.
 create or replace function public.claim_due_booking_push(p_limit integer default 25)
-returns table(subscription_id uuid, endpoint text, p256dh text, auth text,
-              barber_name text,start_at timestamptz)
+returns table(subscription_id uuid, booking_id uuid, endpoint text, p256dh text, auth text,
+                barber_name text,start_at timestamptz)
 language plpgsql security definer set search_path = public, pg_temp as $$
 begin
  return query
@@ -152,7 +152,7 @@ begin
      delivery_for=c.start_at,last_error=null
  from candidate c,public.bookings b
  where p.id=c.id and b.id=p.booking_id
- returning p.id,p.endpoint,p.p256dh,p.auth,b.barber_name,b.start_at;
+ returning p.id,b.id,p.endpoint,p.p256dh,p.auth,b.barber_name,b.start_at;
 end;
 $$;
 revoke all on function public.claim_due_booking_push(integer) from public,anon,authenticated;

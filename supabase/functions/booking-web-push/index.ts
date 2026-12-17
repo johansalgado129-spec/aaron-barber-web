@@ -7,7 +7,13 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 
 const env = (name: string) => Deno.env.get(name) || "";
 const url = env("SUPABASE_URL");
-const serviceKey = env("SUPABASE_SERVICE_ROLE_KEY");
+const serviceKey = (() => {
+  // Supabase mantiene la clave legacy; en proyectos nuevos tambien publica secret keys.
+  const legacy = env("SUPABASE_SERVICE_ROLE_KEY");
+  if (legacy) return legacy;
+  try { return JSON.parse(env("SUPABASE_SECRET_KEYS") || "{}")?.default || ""; }
+  catch { return ""; }
+})();
 const cronSecret = env("PUSH_CRON_SECRET");
 const publicKey = env("VAPID_PUBLIC_KEY");
 const privateKey = env("VAPID_PRIVATE_KEY");
@@ -21,11 +27,29 @@ const headers: HeadersInit = {
   "Cache-Control": "no-store",
 };
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers });
-const db = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+class SetupError extends Error {
+  constructor(public code: string, public detail: string) {
+    super(detail);
+    this.name = "SetupError";
+  }
+}
 function configureVapid() {
-  if (!url || !serviceKey || !cronSecret || !publicKey || !privateKey || !subject.startsWith("mailto:"))
-    throw new Error("Faltan secretos de Web Push en Supabase");
-  webpush.setVapidDetails(subject, publicKey, privateKey);
+  // No registramos nunca los valores de los secretos.
+  if (!url) throw new SetupError("MISSING_SUPABASE_URL", "Falta SUPABASE_URL");
+  if (!serviceKey) throw new SetupError("MISSING_SUPABASE_ADMIN_KEY", "Falta clave de servidor Supabase");
+  if (!cronSecret || cronSecret.length < 32)
+    throw new SetupError("INVALID_CRON_SECRET", "Falta PUSH_CRON_SECRET o es demasiado corto");
+  if (!publicKey || !privateKey)
+    throw new SetupError("MISSING_VAPID_KEYS", "Faltan VAPID_PUBLIC_KEY o VAPID_PRIVATE_KEY");
+  if (!subject.startsWith("mailto:") || !subject.includes("@"))
+    throw new SetupError("INVALID_VAPID_SUBJECT", "VAPID_SUBJECT debe ser mailto:correo@dominio.com");
+  if (!/^[A-Za-z0-9_-]{87}$/.test(publicKey) || !/^[A-Za-z0-9_-]{43}$/.test(privateKey))
+    throw new SetupError("INVALID_VAPID_FORMAT", "Las claves VAPID no tienen el formato esperado");
+  try { webpush.setVapidDetails(subject, publicKey, privateKey); }
+  catch (e) { throw new SetupError("INVALID_VAPID_PAIR", "El paquete Web Push rechazo las claves VAPID"); }
+}
+function adminDb() {
+  return createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
 }
 function payloadFor(row: any, test: boolean) {
   const date = new Date(row.start_at).toLocaleString("es-CO", {
@@ -58,27 +82,40 @@ Deno.serve(async (req: Request) => {
   try { body = await req.json(); }
   catch { return response({ error: "JSON invalido" }, 400); }
   try {
-    configureVapid();
     if (body?.action === "test") {
       if (req.headers.get("Origin") !== allowedOrigin) return response({ error: "Origen invalido" }, 403);
       const { booking_id, management_token, endpoint } = body;
       if (typeof booking_id !== "string" || typeof management_token !== "string" ||
           typeof endpoint !== "string" || endpoint.length > 1200)
         return response({ error: "Parametros invalidos" }, 400);
+      configureVapid();
+      const db = adminDb();
       const { data, error } = await db.rpc("claim_booking_push_test", {
         p_booking_id: booking_id, p_management_token: management_token, p_endpoint: endpoint
       });
       if (error) {
-        console.error("claim_booking_push_test", error.code);
-        return response({ error: "No se pudo validar la suscripcion" }, 400);
+        console.error("claim_booking_push_test", error.code, error.message);
+        return response({
+          error: "No se pudo validar la suscripción en Supabase. Revisa los registros de la función.",
+          code: "DB_TEST_ERROR", database_code: error.code || "unknown"
+        }, 400);
       }
       if (!data?.length) return response({ error: "No existe suscripcion vigente o debes esperar cinco minutos antes de otra prueba" }, 429);
       try { await send(data[0], true); return response({ ok: true }); }
-      catch (error: any) { console.error("Error Web Push prueba", error?.statusCode ?? "unknown"); return response({ error: "El servicio push no pudo aceptar la prueba" }, 502); }
+      catch (error: any) {
+        console.error("Error Web Push prueba", error?.statusCode ?? "unknown",
+          error instanceof Error ? error.message : "");
+        return response({
+          error: "El servicio de notificaciones rechazó el envío. Revisa los registros de Edge Functions.",
+          code: "PUSH_SEND_FAILED", push_status: error?.statusCode || null
+        }, 502);
+      }
     }
     if (body?.action !== "dispatch") return response({ error: "Accion desconocida" }, 400);
     const provided = req.headers.get("x-cron-secret") || "";
     if (provided.length < 32 || provided !== cronSecret) return response({ error: "No autorizado" }, 401);
+    configureVapid();
+    const db = adminDb();
     const { data, error } = await db.rpc("claim_due_booking_push", { p_limit: 25 });
     if (error) throw error;
     let sent = 0, failed = 0, skipped = 0;
@@ -113,7 +150,17 @@ Deno.serve(async (req: Request) => {
     }
     return response({ ok: true, processed: (data || []).length, sent, failed, skipped });
   } catch (e) {
-    console.error("web push function error", e instanceof Error ? e.message : "unknown");
-    return response({ error: "Fallo interno" }, 500);
+    if (e instanceof SetupError) {
+      console.error("Web Push configuración:", e.code, e.detail);
+      return response({
+        error: "Falta configurar Web Push en Supabase (" + e.code + ").",
+        code: e.code
+      }, 503);
+    }
+    console.error("Web Push fallo interno:", e instanceof Error ? e.message : "unknown");
+    return response({
+      error: "Error interno en Edge Functions. Abre booking-web-push → Logs para ver la causa.",
+      code: "INTERNAL_ERROR"
+    }, 500);
   }
 });

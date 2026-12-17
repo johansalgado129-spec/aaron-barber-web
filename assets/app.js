@@ -1,5 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import {pushPanel,enablePush,disablePush,testPush,diagnosePush,sendBookingConfirmation} from './push.js?v=20261217-2';
+import {pushPanel,enablePush,disablePush,testPush,diagnosePush,sendBookingConfirmation} from './push.js?v=20261217-3';
 import { escapeHtml as h, fmtMoney, fmtServicePrice, fmtDate, fmtHour, dateColombia, plusDays, validPhone, waLink, bookingMessage, calendarMonth } from './helpers.js';
 
 const settings = window.BARBERPRO_CONFIG || {};

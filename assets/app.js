@@ -1,5 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import {pushPanel,enablePush,disablePush,testPush} from './push.js';
+import {pushPanel,enablePush,disablePush,testPush,diagnosePush} from './push.js?v=20261216-2';
 import { escapeHtml as h, fmtMoney, fmtServicePrice, fmtDate, fmtHour, dateColombia, plusDays, validPhone, waLink, bookingMessage, calendarMonth } from './helpers.js';
 
 const settings = window.BARBERPRO_CONFIG || {};
@@ -529,6 +529,7 @@ document.addEventListener('click', async event => {
   if (target.dataset.action) {
     const actionName = target.dataset.action;
     if (actionName === 'refresh-availability') { refreshAvailability(); return; }
+    if (actionName === 'diagnose-push') { const node = el('push-diagnosis'); if (node) node.textContent = diagnosePush(); return; }
     if (actionName === 'enable-push') return action(() => enablePush(supabase,currentPushBooking(),notify));
     if (actionName === 'disable-push') return action(() => disablePush(supabase,currentPushBooking(),notify));
     if (actionName === 'test-push') return action(() => testPush(currentPushBooking(),settings.supabaseUrl,notify));

@@ -87,7 +87,7 @@ Deno.serve(async (req: Request) => {
       const { data: current, error: readError } = await db.from("bookings")
         .select("status,start_at").eq("id", row.booking_id).maybeSingle();
       if (readError || !current || current.status !== "confirmed" ||
-          current.start_at !== row.start_at) {
+          new Date(current.start_at).getTime() !== new Date(row.start_at).getTime()) {
         skipped++;
         await db.rpc("finish_booking_push", {
           p_subscription_id: row.subscription_id,p_start_at: row.start_at,

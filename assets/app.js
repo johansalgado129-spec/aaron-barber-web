@@ -186,11 +186,11 @@ function confirmedPage() {
   const rescheduleUrl = canManage ? privateManagementUrl(b, 'reagendar') : '';
   const message = bookingMessage(b, business) +
     (canManage
-      ? '\\n\\nENLACES PRIVADOS PARA GESTIONAR ESTA RESERVA:' +
-        '\\nCancelar cita (hasta 2 horas antes):\\n' + cancelUrl +
-        '\\n\\nReagendar cita (hasta 2 horas antes):\\n' + rescheduleUrl +
-        '\\n\\nConserva este mensaje en nuestra conversación. Los enlaces son personales: no los compartas.'
-      : '\\n\\nSi necesitas modificar la cita, contacta a la barbería.');
+      ? '\n\nENLACES PRIVADOS PARA GESTIONAR ESTA RESERVA:' +
+        '\nCancelar cita (hasta 2 horas antes):\n' + cancelUrl +
+        '\n\nReagendar cita (hasta 2 horas antes):\n' + rescheduleUrl +
+        '\n\nConserva este mensaje en nuestra conversación. Los enlaces son personales: no los compartas.'
+      : '\n\nSi necesitas modificar la cita, contacta a la barbería.');
   return `<div class="page"><div class="container"><div class="confirmed-shell"><div class="confirmed-panel">
     <p class="eyebrow">Reserva registrada correctamente</p>
     <h2>Tu cita quedó agendada</h2>
@@ -233,12 +233,13 @@ function managePage() {
   const notifyMessage = bookingMessage({ id:b.booking_id, customer_name:b.customer_name, customer_phone:b.customer_phone, barber_name:b.selected_barber, service_name:b.selected_service, start_at:b.booked_start, price_cop:b.final_price_cop }, business, actionText);
   return `<div class="page"><div class="container"><div class="confirmed-shell">${intro}<div class="confirmed-panel" style="margin-top:25px"><h2>Tu cita con ${h(b.selected_barber)}</h2><p class="booking-reference">${h(b.booking_id.slice(0, 8).toUpperCase())}</p>${summary}
   ${active && credentials.action === 'cancelar' ? '<p class="notice">Para cancelar esta reserva, pulsa «Cancelar esta cita» y confirma la operación. Esta acción no se realiza automáticamente al abrir el enlace.</p>' : ''}
-  ${active ? pushPanel() : ''}${state.managementLastAction ? `<p class="notice success" style="margin-top:22px">${state.managementLastAction === 'cancelled' ? 'Tu cita fue cancelada y el horario quedó libre.' : 'Tu cita fue reagendada correctamente.'} Puedes avisarle a la barbería por WhatsApp.</p><a class="btn btn-outline" target="_blank" rel="noopener noreferrer" href="${h(waLink(adminWhatsApp, notifyMessage))}">Avisar el cambio por WhatsApp</a>` : ''}
+  ${state.managementLastAction ? `<p class="notice success" style="margin-top:22px">${state.managementLastAction === 'cancelled' ? 'Tu cita fue cancelada y el horario quedó libre.' : 'Tu cita fue reagendada correctamente.'} Puedes avisarle a la barbería por WhatsApp.</p><a class="btn btn-outline" target="_blank" rel="noopener noreferrer" href="${h(waLink(adminWhatsApp, notifyMessage))}">Avisar el cambio por WhatsApp</a>` : ''}
   ${active ? `<div class="form-actions"><button class="btn btn-outline" data-action="start-client-reschedule" ${!canReschedule ? 'disabled' : ''}>Cambiar fecha u hora</button><button class="btn btn-danger" data-action="client-cancel-booking" ${!canManageInTime ? 'disabled' : ''}>Cancelar esta cita</button><button class="btn btn-ghost" data-action="copy-management-link">Copiar mi enlace</button></div>
   ${!canReschedule ? '<p class="small-note">Para cancelar o reagendar necesitas hacerlo al menos 2 horas antes del comienzo de la cita. Si ya pasó ese plazo, contacta a la barbería.</p>' : ''}
   ${state.managementMode === 'reschedule' && canReschedule ? `<div class="booking-stage"><h3>Elige otro horario de una hora</h3><p class="small-note">Solo podrás elegir fechas y horas disponibles que comiencen con al menos 2 horas de anticipación.</p><div class="field"><label for="management-day">Nueva fecha</label><input id="management-day" type="date" min="${h(today)}" max="${h(max)}" value="${h(state.managementDay)}"></div>
     ${state.managementSlotsLoading ? '<p class="muted">Consultando horas libres…</p>' : state.managementSlots.length ? `<div class="slot-grid">${state.managementSlots.map(s => `<button class="slot${state.managementSlot === s.start_at ? ' selected' : ''}" data-choose-management-slot="${h(s.start_at)}">${h(fmtHour(s.start_at))}</button>`).join('')}</div>` : empty('No hay turnos disponibles', 'Prueba otro día o consulta con la barbería.')}
     <div class="form-actions"><button class="btn" data-action="save-client-reschedule" ${!state.managementSlot ? 'disabled' : ''}>Confirmar nueva hora</button><button class="btn btn-ghost" data-action="cancel-client-reschedule">Volver</button></div></div>` : ''}` : `<p class="notice" style="margin-top:22px">Esta cita ya está ${b.booking_status === 'cancelled' ? 'cancelada' : 'finalizada'} y no se puede modificar.</p>`}
+  ${active ? pushPanel() : ''}
   </div></div></div></div>`;
 }
 

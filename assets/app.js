@@ -192,7 +192,7 @@ function confirmedPage() {
   return `<div class="page"><div class="container"><div class="confirmed-shell"><div class="confirmed-panel"><p class="eyebrow">Reserva registrada correctamente</p><h2>Tu turno está confirmado.</h2><p class="muted">La cita ya quedó guardada y aparece en la agenda del barbero.</p><p class="booking-reference">${h(b.id.slice(0, 8).toUpperCase())}</p><div class="summary-line"><span>Barbero</span><strong>${h(b.barber_name)}</strong></div><div class="summary-line"><span>Servicio</span><strong>${h(b.service_name)}</strong></div><div class="summary-line"><span>Día</span><strong>${h(fmtDate(b.start_at))}</strong></div><div class="summary-line"><span>Hora</span><strong>${h(fmtHour(b.start_at))}</strong></div><div class="summary-line"><span>Valor</span><strong>${fmtServicePrice(b)}</strong></div>
   <div class="whatsapp-confirmation"><p class="eyebrow">Paso 1</p><h3>Guarda tu cita en el WhatsApp de tu número</h3><p>Se abrirá el chat del número <strong>${h(b.customer_phone)}</strong> con el comprobante preparado. Pulsa <strong>Enviar</strong> para guardarlo.</p><a class="btn btn-block" href="${h(waLink(customerWhatsApp(b.customer_phone), customerMessage))}" target="_blank" rel="noopener noreferrer">Guardar comprobante en mi WhatsApp</a>${canManage ? '<p class="small-note">Cuando quieras cancelar o reagendar, abre este mensaje y toca «Cancelar o reagendar esta cita». La página identificará esa reserva directamente, sin SMS ni registro.</p>' : ''}</div>
   <h3>Paso 2. Avisar a la barbería</h3><div class="wa-preview">${h(message)}</div><a class="btn btn-block btn-outline" href="${h(waLink(adminWhatsApp, message))}" target="_blank" rel="noopener noreferrer">Enviar confirmación a la barbería</a><p class="small-note">Debes pulsar «Enviar» también en el chat de la barbería. Aunque no envíes los mensajes, tu turno ya está reservado.</p>
-  ${canManage ? `<div class="private-link-panel"><h3>¿Quieres modificar tu cita ahora?</h3><p class="muted small-note">También puedes abrir directamente esta misma reserva desde aquí. Para volver más tarde, usa el comprobante que guardaste en WhatsApp.</p><div class="form-actions"><a class="btn btn-outline" href="${h(personalUrl)}">Cancelar o reagendar esta cita</a></div><p class="small-note">Los cambios de fecha u hora se solicitan con al menos 12 horas de anticipación.</p></div>` : `<p class="notice">Para cambiar o cancelar esta reserva, comunícate con la barbería por WhatsApp.</p>`}
+  ${canManage ? `<div class="private-link-panel"><h3>¿Quieres modificar tu cita ahora?</h3><p class="muted small-note">También puedes abrir directamente esta misma reserva desde aquí. Para volver más tarde, usa el comprobante que guardaste en WhatsApp.</p><div class="form-actions"><a class="btn btn-outline" href="${h(personalUrl)}">Cancelar o reagendar esta cita</a></div><p class="small-note">Puedes cancelar o reagendar hasta 2 horas antes de tu cita.</p></div>` : `<p class="notice">Para cambiar o cancelar esta reserva, comunícate con la barbería por WhatsApp.</p>`}
   ${canManage ? pushPanel() : ''}<div class="form-actions"><button class="btn btn-outline" data-action="new-booking">Hacer otra reserva</button><button class="btn btn-ghost" data-nav="home">Volver al inicio</button></div></div></div></div></div>`;
 }
 
@@ -206,16 +206,17 @@ function managePage() {
   if (state.managementLoading) return `<div class="page"><div class="container">${intro}<p class="muted" style="margin-top:25px">Consultando tu reserva…</p></div></div>`;
   if (state.managementError || !b) return `<div class="page"><div class="container"><div class="confirmed-shell">${intro}<p class="notice error" style="margin-top:24px">${h(state.managementError || 'No encontramos esta cita con el enlace suministrado.')}</p><div class="form-actions"><button class="btn btn-outline" data-action="clear-private-link">Introducir otro enlace</button></div></div></div></div>`;
   const active = b.booking_status === 'confirmed';
-  const noticeHours = 12 * 60 * 60 * 1000;
-  const canReschedule = active && new Date(b.booked_start).getTime() >= Date.now() + noticeHours;
+  const noticeHours = 2 * 60 * 60 * 1000;
+  const canManageInTime = active && new Date(b.booked_start).getTime() >= Date.now() + noticeHours;
+  const canReschedule = canManageInTime;
   const summary = `<div class="summary-line"><span>Cliente</span><strong>${h(b.customer_name)}</strong></div><div class="summary-line"><span>Barbero</span><strong>${h(b.selected_barber)}</strong></div><div class="summary-line"><span>Servicio</span><strong>${h(b.selected_service)}</strong></div><div class="summary-line"><span>Fecha</span><strong>${h(fmtDate(b.booked_start))}</strong></div><div class="summary-line"><span>Hora</span><strong>${h(fmtHour(b.booked_start))} – ${h(fmtHour(b.booked_end))}</strong></div><div class="summary-line"><span>Estado</span><strong>${h(statusText(b.booking_status))}</strong></div>`;
   const actionText = state.managementLastAction === 'cancelled' ? 'cancelled' : 'rescheduled';
   const notifyMessage = bookingMessage({ id:b.booking_id, customer_name:b.customer_name, customer_phone:b.customer_phone, barber_name:b.selected_barber, service_name:b.selected_service, start_at:b.booked_start, price_cop:b.final_price_cop }, business, actionText);
   return `<div class="page"><div class="container"><div class="confirmed-shell">${intro}<div class="confirmed-panel" style="margin-top:25px"><h2>Tu cita con ${h(b.selected_barber)}</h2><p class="booking-reference">${h(b.booking_id.slice(0, 8).toUpperCase())}</p>${summary}
   ${active ? pushPanel() : ''}${state.managementLastAction ? `<p class="notice success" style="margin-top:22px">${state.managementLastAction === 'cancelled' ? 'Tu cita fue cancelada y el horario quedó libre.' : 'Tu cita fue reagendada correctamente.'} Puedes avisarle a la barbería por WhatsApp.</p><a class="btn btn-outline" target="_blank" rel="noopener noreferrer" href="${h(waLink(adminWhatsApp, notifyMessage))}">Avisar el cambio por WhatsApp</a>` : ''}
-  ${active ? `<div class="form-actions"><button class="btn btn-outline" data-action="start-client-reschedule" ${!canReschedule ? 'disabled' : ''}>Cambiar fecha u hora</button><button class="btn btn-danger" data-action="client-cancel-booking">Cancelar esta cita</button><button class="btn btn-ghost" data-action="copy-management-link">Copiar mi enlace</button></div>
-  ${!canReschedule ? '<p class="small-note">Para reagendar debes solicitarlo al menos 12 horas antes de tu cita actual. Si necesitas ayuda, contacta a la barbería.</p>' : ''}
-  ${state.managementMode === 'reschedule' && canReschedule ? `<div class="booking-stage"><h3>Elige otro horario de una hora</h3><p class="small-note">Solo podrás elegir fechas y horas disponibles que comiencen con al menos 12 horas de anticipación.</p><div class="field"><label for="management-day">Nueva fecha</label><input id="management-day" type="date" min="${h(today)}" max="${h(max)}" value="${h(state.managementDay)}"></div>
+  ${active ? `<div class="form-actions"><button class="btn btn-outline" data-action="start-client-reschedule" ${!canReschedule ? 'disabled' : ''}>Cambiar fecha u hora</button><button class="btn btn-danger" data-action="client-cancel-booking" ${!canManageInTime ? 'disabled' : ''}>Cancelar esta cita</button><button class="btn btn-ghost" data-action="copy-management-link">Copiar mi enlace</button></div>
+  ${!canReschedule ? '<p class="small-note">Para cancelar o reagendar necesitas hacerlo al menos 2 horas antes del comienzo de la cita. Si ya pasó ese plazo, contacta a la barbería.</p>' : ''}
+  ${state.managementMode === 'reschedule' && canReschedule ? `<div class="booking-stage"><h3>Elige otro horario de una hora</h3><p class="small-note">Solo podrás elegir fechas y horas disponibles que comiencen con al menos 2 horas de anticipación.</p><div class="field"><label for="management-day">Nueva fecha</label><input id="management-day" type="date" min="${h(today)}" max="${h(max)}" value="${h(state.managementDay)}"></div>
     ${state.managementSlotsLoading ? '<p class="muted">Consultando horas libres…</p>' : state.managementSlots.length ? `<div class="slot-grid">${state.managementSlots.map(s => `<button class="slot${state.managementSlot === s.start_at ? ' selected' : ''}" data-choose-management-slot="${h(s.start_at)}">${h(fmtHour(s.start_at))}</button>`).join('')}</div>` : empty('No hay turnos disponibles', 'Prueba otro día o consulta con la barbería.')}
     <div class="form-actions"><button class="btn" data-action="save-client-reschedule" ${!state.managementSlot ? 'disabled' : ''}>Confirmar nueva hora</button><button class="btn btn-ghost" data-action="cancel-client-reschedule">Volver</button></div></div>` : ''}` : `<p class="notice" style="margin-top:22px">Esta cita ya está ${b.booking_status === 'cancelled' ? 'cancelada' : 'finalizada'} y no se puede modificar.</p>`}
   </div></div></div></div>`;
@@ -416,7 +417,7 @@ async function loadManagedSlots() {
     if (schedule.error) throw schedule.error;
     if (key !== managementSlotsRequest) return;
     state.managementSlots = fullHourSlots(slots.data, schedule.data)
-      .filter(s => new Date(s.start_at).getTime() >= Date.now() + 12 * 60 * 60 * 1000);
+      .filter(s => new Date(s.start_at).getTime() >= Date.now() + 2 * 60 * 60 * 1000);
   } catch (error) { if (key === managementSlotsRequest) notify(error.message || 'No pudimos consultar nuevas horas.', true); }
   finally { if (key === managementSlotsRequest) { state.managementSlotsLoading = false; render(); } }
 }
@@ -686,6 +687,7 @@ async function submitPrivateLink(form) {
 async function submitCustomerCancellation() {
   const credentials = state.managementCredential;
   if (!credentials || !state.managedBooking) throw new Error('Abre primero tu enlace privado.');
+  if (new Date(state.managedBooking.booked_start).getTime() < Date.now() + 2 * 60 * 60 * 1000) throw new Error('Solo puedes cancelar tu cita con al menos 2 horas de anticipación.');
   if (!window.confirm('¿Seguro que quieres cancelar esta cita? El horario quedará disponible para otra persona.')) return;
   const { error } = await supabase.rpc('customer_cancel_booking', {
     p_booking_id: credentials.id, p_management_token: credentials.token,
@@ -699,6 +701,7 @@ async function submitCustomerCancellation() {
 async function submitCustomerReschedule() {
   const credentials = state.managementCredential;
   if (!credentials || !state.managementSlot) throw new Error('Selecciona un nuevo horario libre.');
+  if (!state.managedBooking || new Date(state.managedBooking.booked_start).getTime() < Date.now() + 2 * 60 * 60 * 1000) throw new Error('Solo puedes reagendar con al menos 2 horas de anticipación.');
   const { error } = await supabase.rpc('customer_reschedule_booking', {
     p_booking_id: credentials.id, p_management_token: credentials.token,
     p_new_start: state.managementSlot,

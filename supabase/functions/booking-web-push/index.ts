@@ -20,8 +20,8 @@ const privateKey = env("VAPID_PRIVATE_KEY");
 // Los contactos VAPID admiten mailto: o URL HTTPS. La web oficial es el respaldo
 // si Secrets conserva el valor de ejemplo o está vacío.
 const configuredSubject = env("VAPID_SUBJECT").trim();
-const subject = (/^mailto:[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/i.test(configuredSubject)
-  || /^https:\/\/[a-z0-9.-]+(?:\/[^\\s]*)?$/i.test(configuredSubject))
+const subject = (/^mailto:[^@\s]+@[^@\s]+\\.[^@\s]+$/i.test(configuredSubject)
+  || /^https:\/\/[a-z0-9.-]+(?:\/[^\s]*)?$/i.test(configuredSubject))
   ? configuredSubject : "https://johansalgado129-spec.github.io/aaron-barber-web/";
 const allowedOrigin = "https://johansalgado129-spec.github.io";
 const headers: HeadersInit = {

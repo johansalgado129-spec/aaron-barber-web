@@ -175,3 +175,5 @@ body{font-size:16px;-webkit-font-smoothing:antialiased;background:radial-gradien
 .push-actions{display:flex;gap:9px;flex-wrap:wrap;margin:17px 0}
 .push-actions .btn{min-height:44px;font-size:12px}
 @media(max-width:700px){.push-panel{padding:17px;border-radius:12px}.push-actions{flex-direction:column}.push-actions .btn{width:100%;min-height:48px}}
+
+.push-diagnosis:not(:empty){display:block;margin:12px 0;padding:13px;border:1px solid #665d48;background:#29271d;color:#f2dfbc;border-radius:9px;line-height:1.6;overflow-wrap:anywhere}

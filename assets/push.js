@@ -29,7 +29,7 @@ export function pushPanel(onboarding = false) {
   return '<section class="push-panel" aria-label="Notificaciones de la cita">' +
     (onboarding ? '<p class="eyebrow">Antes de ir a WhatsApp · Opcional</p>' : '<p class="eyebrow">Avisos de tu cita</p>') +
     '<h3>Activa las notificaciones en tu celular</h3>' +
-    '<p class="small-note">Son notificaciones del navegador, no mensajes de WhatsApp. Al activar, recibirás una confirmación de tu reserva y después un recordatorio aproximadamente 2 horas antes de tu cita. Requieren internet y permiso del teléfono.</p>' +
+    '<p class="small-note">Son notificaciones del navegador, no mensajes de WhatsApp. Al activar, recibirás una confirmación de tu reserva. El recordatorio llegará aproximadamente 2 horas antes de la cita, o unos 5 minutos después de reservar si faltan menos de 2 horas. Requieren internet y permiso del teléfono.</p>' +
     notice +
     '<div class="push-actions"><button type="button" class="btn btn-outline" data-action="enable-push">Activar notificaciones</button>' +
     (!onboarding ? '<button type="button" class="btn btn-ghost" data-action="test-push">Enviar aviso de prueba</button>' : '') +

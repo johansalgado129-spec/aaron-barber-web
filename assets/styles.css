@@ -177,3 +177,7 @@ body{font-size:16px;-webkit-font-smoothing:antialiased;background:radial-gradien
 @media(max-width:700px){.push-panel{padding:17px;border-radius:12px}.push-actions{flex-direction:column}.push-actions .btn{width:100%;min-height:48px}}
 
 .push-diagnosis:not(:empty){display:block;margin:12px 0;padding:13px;border:1px solid #665d48;background:#29271d;color:#f2dfbc;border-radius:9px;line-height:1.6;overflow-wrap:anywhere}
+
+/* En móviles, los enlaces privados dentro de WhatsApp no deben desbordar las tarjetas. */
+.whatsapp-confirmation .wa-preview{max-width:100%;overflow-wrap:anywhere;word-break:break-word;white-space:pre-wrap;text-align:left;line-height:1.7}
+.whatsapp-confirmation{margin-top:20px}

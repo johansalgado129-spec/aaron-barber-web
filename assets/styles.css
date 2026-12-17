@@ -166,3 +166,12 @@ body{font-size:16px;-webkit-font-smoothing:antialiased;background:radial-gradien
 .slots-title-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
 .slots-title-row h3{margin:0}
 .slots-title-row .btn{min-height:42px}
+
+/* Recordatorios web Push optativos, consistentes con la estética de la barbería. */
+.push-panel{margin:28px 0 20px;padding:22px;border:1px solid #75603b;border-radius:14px;background:linear-gradient(125deg,#252319,#1c211a)}
+.push-panel h3{font-family:Manrope,sans-serif;font-size:18px;margin:7px 0 12px;color:#f2deb5}
+.push-panel .small-note{line-height:1.65}
+.push-panel .notice{margin:14px 0}
+.push-actions{display:flex;gap:9px;flex-wrap:wrap;margin:17px 0}
+.push-actions .btn{min-height:44px;font-size:12px}
+@media(max-width:700px){.push-panel{padding:17px;border-radius:12px}.push-actions{flex-direction:column}.push-actions .btn{width:100%;min-height:48px}}

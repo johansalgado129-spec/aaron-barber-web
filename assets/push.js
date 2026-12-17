@@ -23,21 +23,21 @@ export function diagnosePush() {
 }
 const urlKey = text => Uint8Array.from(atob(text.replace(/-/g,'+').replace(/_/g,'/') + '='.repeat((4-text.length%4)%4)), c => c.charCodeAt(0));
 
-export function pushPanel() {
+export function pushPanel(onboarding = false) {
   const notice = ios() && !installed()
-    ? '<p class="notice">En iPhone: abre la página en Safari, pulsa Compartir → Agregar a pantalla de inicio y abre Aaron Barber desde ese icono. Después, abre tu enlace privado de cita en esa aplicación para activar el aviso.</p>' : '';
-  return '<section class="push-panel" aria-label="Recordatorio en el dispositivo">' +
-    '<p class="eyebrow">Recordatorio gratuito</p><h3>Recibe un aviso en este dispositivo</h3>' +
-    '<p class="small-note">Podemos avisarte aproximadamente 2 horas antes de tu cita. Es opcional, requiere tu autorización y puedes desactivarlo cuando quieras. Tu celular necesita conexión a internet y notificaciones habilitadas.</p>' +
+    ? '<p class="notice">En iPhone: añade la página a la pantalla de inicio y ábrela desde ese icono antes de activar las notificaciones.</p>' : '';
+  return '<section class="push-panel" aria-label="Notificaciones de la cita">' +
+    (onboarding ? '<p class="eyebrow">Antes de ir a WhatsApp · Opcional</p>' : '<p class="eyebrow">Avisos de tu cita</p>') +
+    '<h3>Activa las notificaciones en tu celular</h3>' +
+    '<p class="small-note">Son notificaciones del navegador, no mensajes de WhatsApp. Al activar, recibirás una confirmación de tu reserva y después un recordatorio aproximadamente 2 horas antes de tu cita. Requieren internet y permiso del teléfono.</p>' +
     notice +
     '<div class="push-actions"><button type="button" class="btn btn-outline" data-action="enable-push">Activar notificaciones</button>' +
-    '<button type="button" class="btn btn-ghost" data-action="test-push">Enviar aviso de prueba</button>' +
-    '<button type="button" class="btn btn-ghost" data-action="disable-push">Desactivar en esta cita</button>' +
-    '<button type="button" class="btn btn-ghost" data-action="diagnose-push">Comprobar compatibilidad</button></div>' +
+    (!onboarding ? '<button type="button" class="btn btn-ghost" data-action="test-push">Enviar aviso de prueba</button>' : '') +
+    '<button type="button" class="btn btn-ghost" data-action="diagnose-push">Comprobar compatibilidad</button>' +
+    '<button type="button" class="btn btn-ghost" data-action="disable-push">Desactivar avisos de esta cita</button></div>' +
     '<p id="push-diagnosis" class="push-diagnosis small-note" role="status" aria-live="polite"></p>' +
-    '<p class="small-note">Al activar, autorizas que este dispositivo reciba un recordatorio de esta cita. Las reservas canceladas no generan avisos.</p></section>';
+    '<p class="small-note">Si tu celular no permite estas notificaciones, podrás continuar a WhatsApp igualmente. Las reservas canceladas no generan recordatorios.</p></section>';
 }
-
 async function registration() {
   const reg = await navigator.serviceWorker.register('./sw.js', { scope: './' });
   await navigator.serviceWorker.ready;
@@ -64,7 +64,8 @@ export async function enablePush(supabase, booking, notify) {
     p_endpoint:value.endpoint,p_p256dh:value.keys?.p256dh,p_auth:value.keys?.auth
   });
   if (error) throw new Error('No se pudo activar. Ejecuta primero el SQL 07_web_push.sql en Supabase.');
-  notify('Avisos activados en este dispositivo para la cita.');
+  notify('Avisos activados para esta cita.');
+  return sub.endpoint;
 }
 export async function disablePush(supabase, booking, notify) {
   requireBooking(booking);
@@ -78,6 +79,24 @@ export async function disablePush(supabase, booking, notify) {
   if (error) throw error;
   notify('Recordatorio desactivado para esta cita.');
 }
+// La confirmación inicial solo se emite después de registrar la suscripción.
+export async function sendBookingConfirmation(booking, supabaseUrl, endpoint) {
+  requireBooking(booking);
+  if (!endpoint) throw new Error('Activa primero las notificaciones de esta cita.');
+  const res = await fetch(supabaseUrl.replace(/\/$/, '')+'/functions/v1/booking-web-push', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({
+      action:'confirmation',
+      booking_id:booking.id,
+      management_token:booking.token,
+      endpoint
+    })
+  });
+  const result = await res.json().catch(()=>({}));
+  if (!res.ok) throw new Error(result.error || 'No se pudo enviar la confirmación inicial.');
+  return result.sent === true;
+}
+
 export async function testPush(booking, supabaseUrl, notify) {
   requireBooking(booking);
   if (!available() || Notification.permission !== 'granted')

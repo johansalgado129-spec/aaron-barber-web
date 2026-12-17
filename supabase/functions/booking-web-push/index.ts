@@ -17,7 +17,12 @@ const serviceKey = (() => {
 const cronSecret = env("PUSH_CRON_SECRET");
 const publicKey = env("VAPID_PUBLIC_KEY");
 const privateKey = env("VAPID_PRIVATE_KEY");
-const subject = env("VAPID_SUBJECT");
+// Los contactos VAPID admiten mailto: o URL HTTPS. La web oficial es el respaldo
+// si Secrets conserva el valor de ejemplo o está vacío.
+const configuredSubject = env("VAPID_SUBJECT").trim();
+const subject = (/^mailto:[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/i.test(configuredSubject)
+  || /^https:\/\/[a-z0-9.-]+(?:\/[^\\s]*)?$/i.test(configuredSubject))
+  ? configuredSubject : "https://johansalgado129-spec.github.io/aaron-barber-web/";
 const allowedOrigin = "https://johansalgado129-spec.github.io";
 const headers: HeadersInit = {
   "Access-Control-Allow-Origin": allowedOrigin,
@@ -41,8 +46,8 @@ function configureVapid() {
     throw new SetupError("INVALID_CRON_SECRET", "Falta PUSH_CRON_SECRET o es demasiado corto");
   if (!publicKey || !privateKey)
     throw new SetupError("MISSING_VAPID_KEYS", "Faltan VAPID_PUBLIC_KEY o VAPID_PRIVATE_KEY");
-  if (!subject.startsWith("mailto:") || !subject.includes("@"))
-    throw new SetupError("INVALID_VAPID_SUBJECT", "VAPID_SUBJECT debe ser mailto:correo@dominio.com");
+  if (!subject.startsWith("mailto:") && !subject.startsWith("https://"))
+    throw new SetupError("INVALID_VAPID_SUBJECT", "VAPID_SUBJECT no contiene correo o URL HTTPS validos");
   if (!/^[A-Za-z0-9_-]{87}$/.test(publicKey) || !/^[A-Za-z0-9_-]{43}$/.test(privateKey))
     throw new SetupError("INVALID_VAPID_FORMAT", "Las claves VAPID no tienen el formato esperado");
   try { webpush.setVapidDetails(subject, publicKey, privateKey); }

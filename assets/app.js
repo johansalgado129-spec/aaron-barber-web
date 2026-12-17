@@ -211,7 +211,7 @@ function confirmedPage() {
       <a class="btn btn-block" href="${h(waLink(adminWhatsApp, message))}" target="_blank" rel="noopener noreferrer">Abrir WhatsApp de la barbería</a>
       <p class="small-note">En WhatsApp, pulsa Enviar. La web no puede comprobar si enviaste el mensaje, pero la reserva ya está guardada en nuestra base de datos.</p>
     </div>
-    <p class="small-note">La confirmación push se envía al activar las notificaciones del navegador, no por WhatsApp. El recordatorio se enviará aproximadamente 2 horas antes de tu cita si los avisos siguen permitidos.</p>
+    <p class="small-note">La confirmación push se envía al activar las notificaciones del navegador, no por WhatsApp. El recordatorio se enviará aproximadamente 2 horas antes de tu cita, o unos 5 minutos después de reservar si faltan menos de 2 horas. Requiere que los avisos estén habilitados.</p>
     <div class="form-actions"><button class="btn btn-outline" data-action="new-booking">Hacer otra reserva</button><button class="btn btn-ghost" data-nav="home">Volver al inicio</button></div>
   </div></div></div></div>`;
 }

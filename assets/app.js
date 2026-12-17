@@ -126,12 +126,12 @@ function homePage() {
   const services = state.services.filter(s => s.active).slice(0, 6);
   const barbers = state.barbers.filter(b => b.active);
   return `
-  <section class="hero"><div class="container hero-content">
-    <p class="eyebrow">Tradición, precisión y estilo</p>
+  <section class="hero"><div class="hero-visual" role="img" aria-label="Fachada de Aaron Barber Job"></div><div class="container hero-content">
+    <p class="eyebrow">Aaron Barber Job · Bosa, Bogotá</p>
     <h1>Tu estilo merece<br><em>su propio espacio.</em></h1>
     <p class="hero-lead">Elige a tu barbero, encuentra el servicio ideal y reserva tu turno en unos minutos. Sin crear cuentas, sin complicaciones.</p>
     <div class="hero-actions"><button class="btn" data-nav="booking">Reservar ahora</button><a class="btn btn-outline" href="${h(waLink(adminWhatsApp,'Hola, quisiera más información sobre los servicios de ' + business))}" target="_blank" rel="noopener noreferrer">Hablar por WhatsApp</a></div>
-    <div class="hero-note"><div><strong>01</strong> Escoge a tu barbero</div><div><strong>02</strong> Selecciona tu hora</div><div><strong>03</strong> Confirma tu cita</div></div>
+
   </div></section>
   <section class="section" id="servicios"><div class="container"><div class="section-head"><div><p class="eyebrow">Lo que hacemos</p><h2>Nuestros servicios</h2><p class="section-description">Atención personalizada para que salgas exactamente como lo imaginaste.</p></div><button class="btn btn-outline" data-nav="booking">Ver horarios</button></div>
   ${services.length ? `<div class="service-grid">${services.map(s => `<article class="card service-card"><span class="micro">${h(s.category)}</span><h3>${h(s.name)}</h3><p>${h(s.description || 'Un servicio con atención a cada detalle.')}</p><div class="service-meta"><span class="service-price">${fmtServicePrice(s)}</span><span class="subtle">${s.duration_min} min</span></div></article>`).join('')}</div>` : empty('Los servicios estarán disponibles pronto', 'El propietario está preparando el catálogo de servicios.')}

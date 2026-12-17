@@ -181,3 +181,71 @@ body{font-size:16px;-webkit-font-smoothing:antialiased;background:radial-gradien
 /* En móviles, los enlaces privados dentro de WhatsApp no deben desbordar las tarjetas. */
 .whatsapp-confirmation .wa-preview{max-width:100%;overflow-wrap:anywhere;word-break:break-word;white-space:pre-wrap;text-align:left;line-height:1.7}
 .whatsapp-confirmation{margin-top:20px}
+
+
+/* Identidad oficial Aaron Barber Job · fotografía original, sin alterar la marca. */
+:root{--bg:#10100f;--panel:#1a1a18;--panel2:#23221f;--line:#383631;--gold:#d9b477;--gold2:#f6d7a1;--muted:#bcb7ae;--text:#f8f5ef}
+body{background:var(--bg)}
+.topline{height:2px;background:linear-gradient(90deg,#9a7140 0%,#edce94 46%,#9a7140 100%)}
+.site-header{background:#10100ff2;border-bottom-color:#3b3328;backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)}
+.header-inner{min-height:78px}
+.wordmark{gap:9px;transition:opacity .2s;flex-shrink:0}
+.wordmark:hover{opacity:.84}
+.official-monogram,.official-wordmark{display:block;flex-shrink:0;background-image:url(./aaron-logo.webp);background-repeat:no-repeat;mix-blend-mode:screen}
+.official-monogram{width:51px;height:51px;background-size:202% auto;background-position:center 31%}
+.official-wordmark{width:146px;aspect-ratio:3.42;background-size:126% auto;background-position:center 72.8%}
+.visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.nav-link{position:relative;transition:color .2s}
+.nav-link::after{content:"";display:block;position:absolute;bottom:0;height:1px;left:0;right:0;background:var(--gold);transform:scaleX(0);transition:transform .2s}
+.nav-link:hover::after,.nav-link.active::after{transform:scaleX(1)}
+.hero{position:relative;isolation:isolate;min-height:clamp(560px,65vw,740px);background:#10100f;display:grid;align-items:center;overflow:hidden;border-bottom:1px solid #393128}
+.hero::before,.hero::after{display:none}
+.hero-visual{position:absolute;inset:0 0 0 35%;z-index:-1;background-image:url(./aaron-fachada.webp);background-size:cover;background-repeat:no-repeat;background-position:center 39%;filter:saturate(.94);opacity:1;pointer-events:none}
+.hero-visual::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#10100f 0%,#10100fde 15%,#10100f6b 39%,#10100f08 72%),linear-gradient(0deg,#10100f 0%,transparent 21%,transparent 88%,#10100f30 100%);pointer-events:none}
+.hero-content{padding:82px 0 96px;position:relative;z-index:1}
+.hero-content> *{max-width:620px}
+.hero .eyebrow{color:#f0cc8e;font-size:11px;letter-spacing:2.8px;margin:0 0 17px}
+.hero h1{font-size:clamp(51px,6vw,78px);line-height:1.02;letter-spacing:-3.6px;font-weight:800;margin:0 0 23px;text-shadow:0 4px 28px #0007}
+.hero h1 em{color:#e9c487;font-size:.96em;text-shadow:0 3px 20px #0009}
+.hero-lead{max-width:480px;line-height:1.7;color:#e0dbd0;font-size:17px;margin:0 0 30px}
+.hero-actions{max-width:560px;gap:12px}
+.hero-actions .btn{min-height:54px;padding:14px 26px;font-size:14px;border-radius:10px}
+.hero-actions .btn-outline{background:#14131090;border-color:#d7b57c;color:#f8e9cc;backdrop-filter:blur(8px)}
+.hero-actions .btn-outline:hover{background:#e8c28d25}
+.section{padding-block:70px}
+.section-head{margin-bottom:25px}
+.section-description{max-width:660px}
+.service-card,.barber-card{background:linear-gradient(155deg,#21201c,#181817);border-color:#3e3b32;transition:transform .23s,border-color .23s,box-shadow .23s}
+.service-card .service-meta{border-color:#4a4135}
+.service-card .service-price{color:#f2cd90}
+.dark-section{background:#141412;border-block-color:#302c26}
+.barber-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,258px),1fr))}
+.barber-card .avatar{box-shadow:0 0 0 4px #d9b47710}
+.cta-panel{background:linear-gradient(125deg,#28231b,#181816);border-color:#78613d;border-radius:18px}
+@media(hover:hover){.service-card:hover,.barber-card:hover{transform:translateY(-5px);border-color:#b99760;box-shadow:0 14px 30px #0005}.hero-actions .btn:hover{transform:translateY(-2px)}}
+@keyframes brandHeroEnter{from{opacity:.5;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:no-preference){.hero-content{animation:brandHeroEnter .5s ease-out both}}
+@media(min-width:701px) and (max-width:1000px){.official-monogram{width:43px;height:43px}.official-wordmark{width:118px}.hero-content>*{max-width:490px}.hero h1{font-size:clamp(47px,6.6vw,66px)}.hero-lead{font-size:16px;max-width:400px}.hero-visual{left:25%}.hero-visual::after{background:linear-gradient(90deg,#10100f 0%,#10100fd9 20%,#10100f4d 72%),linear-gradient(0deg,#10100f 0%,transparent 25%)}}
+@media(max-width:700px){
+  .header-inner{min-height:65px;padding:7px 0;gap:8px}
+  .wordmark{gap:7px;min-width:0}
+  .official-monogram{width:41px;height:41px}
+  .official-wordmark{width:122px}
+  .hero{min-height:0;display:block;background:#10100f}
+  .hero-visual{inset:0 0 auto;height:clamp(285px,85vw,440px);background-position:center 37%}
+  .hero-visual::after{background:linear-gradient(0deg,#10100f 0%,#10100f96 20%,transparent 53%),linear-gradient(90deg,#10100f22,transparent 80%)}
+  .hero-content{padding:clamp(220px,64vw,335px) 0 33px}
+  .hero .eyebrow{font-size:10px;letter-spacing:1.7px;margin-bottom:13px}
+  .hero h1{font-size:clamp(37px,9.7vw,56px);letter-spacing:-1.8px;line-height:1.03;margin-bottom:16px}
+  .hero-lead{font-size:15.5px;line-height:1.65;margin:0 0 23px}
+  .hero-actions{display:grid;grid-template-columns:1fr;gap:10px;width:100%}
+  .hero-actions .btn{min-height:52px;font-size:15px}
+  .section{padding-block:41px}
+  .service-card{border-left:2px solid #ad8c55}
+  .barber-grid{grid-template-columns:1fr}
+  .mobile-nav{background:#141411f5;border-top-color:#66553d}
+  .mobile-nav-link.active{background:#d9b47725}
+  .cta-panel{padding:22px;border-radius:15px}
+}
+@media(max-width:365px){.official-monogram{width:36px;height:36px}.official-wordmark{width:108px}.hero h1{font-size:35px}.hero-visual{height:292px}.hero-content{padding-top:220px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.hero-content,.booking-stage{animation:none!important}.service-card,.barber-card,.btn,.wordmark,.nav-link::after{transition:none!important}}

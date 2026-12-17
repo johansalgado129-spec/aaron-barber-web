@@ -1,5 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import {pushPanel,enablePush,disablePush,testPush,diagnosePush} from './push.js?v=20261216-2';
+import {pushPanel,enablePush,disablePush,testPush,diagnosePush,sendBookingConfirmation} from './push.js?v=20261217-2';
 import { escapeHtml as h, fmtMoney, fmtServicePrice, fmtDate, fmtHour, dateColombia, plusDays, validPhone, waLink, bookingMessage, calendarMonth } from './helpers.js';
 
 const settings = window.BARBERPRO_CONFIG || {};
@@ -25,7 +25,7 @@ const state = {
   managementAvailable: false, managementCredential: null, managedBooking: null,
   managementLoading: false, managementError: '', managementMode: 'view',
   managementDay: dateColombia(), managementSlots: [], managementSlot: '',
-  managementSlotsLoading: false, managementLastAction: '',
+  managementSlotsLoading: false, managementLastAction: '', pushEnabledBooking: '',
 };
 let toastTimer, slotsRequest = 0, managementSlotsRequest = 0, availabilityRefreshRequest = 0, realtime;
 const role = () => state.staff?.role || '';
@@ -39,15 +39,11 @@ const photo = b => (typeof b?.photo_url === 'string' && b.photo_url.startsWith('
 const avatar = b => `<div class="avatar">${photo(b)}</div>`;
 const statusClass = status => status === 'cancelled' ? ' cancelled' : status === 'completed' ? ' completed' : '';
 const statusText = status => ({ confirmed: 'Confirmada', cancelled: 'Cancelada', completed: 'Atendida' }[status] || status);
-const customerWhatsApp = number => {
-  const digits = String(number || '').replace(/\D/g, '');
-  return digits.length === 10 && digits.startsWith('3') ? '57' + digits : digits;
-};
 const managementPath = () => `${window.location.origin}${window.location.pathname}`;
-const privateManagementUrl = booking => `${managementPath()}#gestionar=${booking.id}.${booking.management_token}`;
+const privateManagementUrl = (booking, action = '') => `${managementPath()}#gestionar=${booking.id}.${booking.management_token}${action ? '&accion=' + action : ''}`;
 const managementHash = hash => {
-  const match = /^#gestionar=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.([0-9a-f]{64})$/i.exec(hash || '');
-  return match ? { id: match[1], token: match[2] } : null;
+  const match = /^#gestionar=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.([0-9a-f]{64})(?:&accion=(cancelar|reagendar))?$/i.exec(hash || '');
+  return match ? { id: match[1], token: match[2], action: match[3] || '' } : null;
 };
 const isManagementHash = () => window.location.hash.startsWith('#gestionar');
 const fullHourSlots = (slots, schedule) => {
@@ -185,24 +181,47 @@ function bookingPage() {
 function confirmedPage() {
   const b = state.lastBooking;
   if (!b) return `<div class="page"><div class="container">${empty('No hay una confirmación abierta', 'Puedes empezar una nueva reserva desde la página de inicio.')}<p><button class="btn" data-nav="booking">Reservar</button></p></div></div>`;
-  const message = bookingMessage(b, business);
   const canManage = state.managementAvailable && !!b.management_token;
-  const personalUrl = canManage ? privateManagementUrl(b) : '';
-  const customerMessage = `${business} - Comprobante de tu cita\n\nHola ${b.customer_name}, tu reserva está confirmada.\nBarbero: ${b.barber_name}\nServicio: ${b.service_name}\nFecha: ${fmtDate(b.start_at)}\nHora: ${fmtHour(b.start_at)}\nCódigo: ${b.id.slice(0, 8).toUpperCase()}${canManage ? `\n\nCANCELAR O REAGENDAR ESTA CITA:\n${personalUrl}\n\nAbre ese enlace desde este chat cuando necesites cambiarla. No reenvíes este comprobante a otras personas.` : ''}`;
-  return `<div class="page"><div class="container"><div class="confirmed-shell"><div class="confirmed-panel"><p class="eyebrow">Reserva registrada correctamente</p><h2>Tu turno está confirmado.</h2><p class="muted">La cita ya quedó guardada y aparece en la agenda del barbero.</p><p class="booking-reference">${h(b.id.slice(0, 8).toUpperCase())}</p><div class="summary-line"><span>Barbero</span><strong>${h(b.barber_name)}</strong></div><div class="summary-line"><span>Servicio</span><strong>${h(b.service_name)}</strong></div><div class="summary-line"><span>Día</span><strong>${h(fmtDate(b.start_at))}</strong></div><div class="summary-line"><span>Hora</span><strong>${h(fmtHour(b.start_at))}</strong></div><div class="summary-line"><span>Valor</span><strong>${fmtServicePrice(b)}</strong></div>
-  <div class="whatsapp-confirmation"><p class="eyebrow">Paso 1</p><h3>Guarda tu cita en el WhatsApp de tu número</h3><p>Se abrirá el chat del número <strong>${h(b.customer_phone)}</strong> con el comprobante preparado. Pulsa <strong>Enviar</strong> para guardarlo.</p><a class="btn btn-block" href="${h(waLink(customerWhatsApp(b.customer_phone), customerMessage))}" target="_blank" rel="noopener noreferrer">Guardar comprobante en mi WhatsApp</a>${canManage ? '<p class="small-note">Cuando quieras cancelar o reagendar, abre este mensaje y toca «Cancelar o reagendar esta cita». La página identificará esa reserva directamente, sin SMS ni registro.</p>' : ''}</div>
-  <h3>Paso 2. Avisar a la barbería</h3><div class="wa-preview">${h(message)}</div><a class="btn btn-block btn-outline" href="${h(waLink(adminWhatsApp, message))}" target="_blank" rel="noopener noreferrer">Enviar confirmación a la barbería</a><p class="small-note">Debes pulsar «Enviar» también en el chat de la barbería. Aunque no envíes los mensajes, tu turno ya está reservado.</p>
-  ${canManage ? `<div class="private-link-panel"><h3>¿Quieres modificar tu cita ahora?</h3><p class="muted small-note">También puedes abrir directamente esta misma reserva desde aquí. Para volver más tarde, usa el comprobante que guardaste en WhatsApp.</p><div class="form-actions"><a class="btn btn-outline" href="${h(personalUrl)}">Cancelar o reagendar esta cita</a></div><p class="small-note">Puedes cancelar o reagendar hasta 2 horas antes de tu cita.</p></div>` : `<p class="notice">Para cambiar o cancelar esta reserva, comunícate con la barbería por WhatsApp.</p>`}
-  ${canManage ? pushPanel() : ''}<div class="form-actions"><button class="btn btn-outline" data-action="new-booking">Hacer otra reserva</button><button class="btn btn-ghost" data-nav="home">Volver al inicio</button></div></div></div></div></div>`;
+  const cancelUrl = canManage ? privateManagementUrl(b, 'cancelar') : '';
+  const rescheduleUrl = canManage ? privateManagementUrl(b, 'reagendar') : '';
+  const message = bookingMessage(b, business) +
+    (canManage
+      ? '\\n\\nENLACES PRIVADOS PARA GESTIONAR ESTA RESERVA:' +
+        '\\nCancelar cita (hasta 2 horas antes):\\n' + cancelUrl +
+        '\\n\\nReagendar cita (hasta 2 horas antes):\\n' + rescheduleUrl +
+        '\\n\\nConserva este mensaje en nuestra conversación. Los enlaces son personales: no los compartas.'
+      : '\\n\\nSi necesitas modificar la cita, contacta a la barbería.');
+  return `<div class="page"><div class="container"><div class="confirmed-shell"><div class="confirmed-panel">
+    <p class="eyebrow">Reserva registrada correctamente</p>
+    <h2>Tu cita quedó agendada</h2>
+    <p class="muted">Ya guardamos tu turno en la agenda de la barbería. Solo falta enviar un mensaje de confirmación por WhatsApp.</p>
+    <p class="booking-reference">${h(b.id.slice(0, 8).toUpperCase())}</p>
+    <div class="summary-line"><span>Barbero</span><strong>${h(b.barber_name)}</strong></div>
+    <div class="summary-line"><span>Servicio</span><strong>${h(b.service_name)}</strong></div>
+    <div class="summary-line"><span>Día</span><strong>${h(fmtDate(b.start_at))}</strong></div>
+    <div class="summary-line"><span>Hora</span><strong>${h(fmtHour(b.start_at))}</strong></div>
+    <div class="summary-line"><span>Valor</span><strong>${fmtServicePrice(b)}</strong></div>
+    ${canManage ? pushPanel(true) : ''}
+    ${state.pushEnabledBooking === b.id ? '<p class="notice success">Notificaciones activadas para esta cita. Se ha solicitado el envío de la confirmación a tu dispositivo.</p>' : ''}
+    <div class="whatsapp-confirmation">
+      <p class="eyebrow">Único mensaje de WhatsApp</p>
+      <h3>Enviar confirmación a la barbería</h3>
+      <p>Este mensaje incluye los datos de tu cita y dos enlaces: <strong>Cancelar</strong> y <strong>Reagendar</strong>. Quedarán en tu conversación con la barbería después de enviarlo; no tienes que escribirte a tu propio número.</p>
+      <div class="wa-preview">${h(message)}</div>
+      <a class="btn btn-block" href="${h(waLink(adminWhatsApp, message))}" target="_blank" rel="noopener noreferrer">Abrir WhatsApp de la barbería</a>
+      <p class="small-note">En WhatsApp, pulsa Enviar. La web no puede comprobar si enviaste el mensaje, pero la reserva ya está guardada en nuestra base de datos.</p>
+    </div>
+    <p class="small-note">La confirmación push se envía al activar las notificaciones del navegador, no por WhatsApp. El recordatorio se enviará aproximadamente 2 horas antes de tu cita si los avisos siguen permitidos.</p>
+    <div class="form-actions"><button class="btn btn-outline" data-action="new-booking">Hacer otra reserva</button><button class="btn btn-ghost" data-nav="home">Volver al inicio</button></div>
+  </div></div></div></div>`;
 }
-
 function managePage() {
   const b = state.managedBooking;
   const credentials = state.managementCredential;
   const today = dateColombia(), max = plusDays(today, settings.bookingDaysAhead || 60);
   if (!state.managementAvailable) return `<div class="page"><div class="container"><div class="confirmed-shell"><div class="confirmed-panel">${empty('Gestión de citas pendiente de activación', 'La barbería debe completar la actualización de la base de datos para habilitar esta opción.')}</div></div></div></div>`;
-  const intro = `<p class="eyebrow">Tu reserva, bajo tu control</p><h1 class="page-title">Reagendar o cancelar una cita</h1><p class="page-subtitle">Desde el comprobante guardado en tu WhatsApp, puedes entrar directamente a la cita correspondiente.</p>`;
-  if (!credentials) return `<div class="page"><div class="container"><div class="confirmed-shell">${intro}<div class="booking-panel" style="margin-top:24px"><h2>Abre tu comprobante de WhatsApp</h2><p class="muted">Busca el mensaje que guardaste en el número usado al reservar y toca el enlace «Cancelar o reagendar esta cita». Así el sistema abrirá exactamente tu reserva.</p><details class="management-help"><summary>¿Tienes un enlace de gestión anterior?</summary><form id="management-form" style="margin-top:14px"><div class="field"><label for="private-booking-link">Enlace de gestión de la cita</label><input type="text" name="private_link" id="private-booking-link" placeholder="Pega aquí el enlace anterior" autocomplete="off" required></div><div class="form-actions"><button class="btn" type="submit">Abrir mi cita</button></div></form></details><p class="small-note">Si perdiste el mensaje, contacta a la barbería. El número telefónico por sí solo no autoriza una cancelación.</p></div></div></div></div>`;
+  const intro = `<p class="eyebrow">Tu reserva, bajo tu control</p><h1 class="page-title">Reagendar o cancelar una cita</h1><p class="page-subtitle">Desde el mensaje que enviaste al WhatsApp de la barbería, abre el enlace para cancelar o reagendar tu reserva.</p>`;
+  if (!credentials) return `<div class="page"><div class="container"><div class="confirmed-shell">${intro}<div class="booking-panel" style="margin-top:24px"><h2>Abre la conversación con la barbería</h2><p class="muted">Busca en tu conversación con la barbería el mensaje de confirmación que enviaste. Allí encontrarás los enlaces «Cancelar cita» y «Reagendar cita».</p><details class="management-help"><summary>¿Tienes un enlace de gestión anterior?</summary><form id="management-form" style="margin-top:14px"><div class="field"><label for="private-booking-link">Enlace de gestión de la cita</label><input type="text" name="private_link" id="private-booking-link" placeholder="Pega aquí el enlace anterior" autocomplete="off" required></div><div class="form-actions"><button class="btn" type="submit">Abrir mi cita</button></div></form></details><p class="small-note">Si perdiste el mensaje, contacta a la barbería. El número telefónico por sí solo no autoriza una cancelación.</p></div></div></div></div>`;
   if (state.managementLoading) return `<div class="page"><div class="container">${intro}<p class="muted" style="margin-top:25px">Consultando tu reserva…</p></div></div>`;
   if (state.managementError || !b) return `<div class="page"><div class="container"><div class="confirmed-shell">${intro}<p class="notice error" style="margin-top:24px">${h(state.managementError || 'No encontramos esta cita con el enlace suministrado.')}</p><div class="form-actions"><button class="btn btn-outline" data-action="clear-private-link">Introducir otro enlace</button></div></div></div></div>`;
   const active = b.booking_status === 'confirmed';
@@ -213,6 +232,7 @@ function managePage() {
   const actionText = state.managementLastAction === 'cancelled' ? 'cancelled' : 'rescheduled';
   const notifyMessage = bookingMessage({ id:b.booking_id, customer_name:b.customer_name, customer_phone:b.customer_phone, barber_name:b.selected_barber, service_name:b.selected_service, start_at:b.booked_start, price_cop:b.final_price_cop }, business, actionText);
   return `<div class="page"><div class="container"><div class="confirmed-shell">${intro}<div class="confirmed-panel" style="margin-top:25px"><h2>Tu cita con ${h(b.selected_barber)}</h2><p class="booking-reference">${h(b.booking_id.slice(0, 8).toUpperCase())}</p>${summary}
+  ${active && credentials.action === 'cancelar' ? '<p class="notice">Para cancelar esta reserva, pulsa «Cancelar esta cita» y confirma la operación. Esta acción no se realiza automáticamente al abrir el enlace.</p>' : ''}
   ${active ? pushPanel() : ''}${state.managementLastAction ? `<p class="notice success" style="margin-top:22px">${state.managementLastAction === 'cancelled' ? 'Tu cita fue cancelada y el horario quedó libre.' : 'Tu cita fue reagendada correctamente.'} Puedes avisarle a la barbería por WhatsApp.</p><a class="btn btn-outline" target="_blank" rel="noopener noreferrer" href="${h(waLink(adminWhatsApp, notifyMessage))}">Avisar el cambio por WhatsApp</a>` : ''}
   ${active ? `<div class="form-actions"><button class="btn btn-outline" data-action="start-client-reschedule" ${!canReschedule ? 'disabled' : ''}>Cambiar fecha u hora</button><button class="btn btn-danger" data-action="client-cancel-booking" ${!canManageInTime ? 'disabled' : ''}>Cancelar esta cita</button><button class="btn btn-ghost" data-action="copy-management-link">Copiar mi enlace</button></div>
   ${!canReschedule ? '<p class="small-note">Para cancelar o reagendar necesitas hacerlo al menos 2 horas antes del comienzo de la cita. Si ya pasó ese plazo, contacta a la barbería.</p>' : ''}
@@ -397,6 +417,12 @@ async function loadManagedBooking() {
     state.managementSlot = '';
   } catch (error) { state.managementError = error.message || 'No pudimos consultar tu cita.'; }
   finally { state.managementLoading = false; render(); }
+  if (state.managedBooking && credentials.action === 'reagendar' &&
+      state.managedBooking.booking_status === 'confirmed' &&
+      new Date(state.managedBooking.booked_start).getTime() >= Date.now() + 2 * 60 * 60 * 1000) {
+    state.managementMode = 'reschedule';
+    await loadManagedSlots();
+  }
 }
 
 async function loadManagedSlots() {
@@ -531,7 +557,22 @@ document.addEventListener('click', async event => {
     const actionName = target.dataset.action;
     if (actionName === 'refresh-availability') { refreshAvailability(); return; }
     if (actionName === 'diagnose-push') { const node = el('push-diagnosis'); if (node) node.textContent = diagnosePush(); return; }
-    if (actionName === 'enable-push') return action(() => enablePush(supabase,currentPushBooking(),notify));
+    if (actionName === 'enable-push') return action(async () => {
+      const booking = currentPushBooking();
+      const endpoint = await enablePush(supabase, booking, notify);
+      state.pushEnabledBooking = booking?.id || '';
+      // Solo una confirmación inicial al dar permiso por primera vez a esta reserva.
+      if (state.page === 'confirmed') {
+        try {
+          const sent = await sendBookingConfirmation(booking, settings.supabaseUrl, endpoint);
+          notify(sent ? 'Notificaciones activadas. Confirmación de cita enviada al celular.'
+            : 'Notificaciones activadas. Ya se había enviado la confirmación de esta cita.');
+        } catch (error) {
+          console.error('No se pudo enviar la confirmación inicial:',error);
+          notify('Notificaciones activadas. No se pudo enviar la confirmación inicial, pero el recordatorio sigue configurado.',true);
+        }
+      }
+    });
     if (actionName === 'disable-push') return action(() => disablePush(supabase,currentPushBooking(),notify));
     if (actionName === 'test-push') return action(() => testPush(currentPushBooking(),settings.supabaseUrl,notify));
     if (actionName === 'logout') return action(async () => { await supabase.auth.signOut(); state.staff = null; state.user = null; state.page='home'; state.tab='bookings'; await reload(); notify('Sesión cerrada.'); });
@@ -540,7 +581,7 @@ document.addEventListener('click', async event => {
     if (actionName === 'cancel-barber-edit') { state.editingBarber = ''; render(); return; }
     if (actionName === 'new-booking') {
       if (isManagementHash()) window.history.replaceState(null, '', managementPath());
-      state.lastBooking = null; state.selectedSlot = ''; state.page='booking'; loadSlots(); return;
+      state.lastBooking = null; state.pushEnabledBooking = ''; state.selectedSlot = ''; state.page='booking'; loadSlots(); return;
     }
     if (actionName === 'copy-private-link' && state.lastBooking?.management_token) return action(() => copyPrivateLink(privateManagementUrl(state.lastBooking)));
     if (actionName === 'copy-management-link' && state.managementCredential) return action(() => copyPrivateLink(privateManagementUrl({id:state.managementCredential.id,management_token:state.managementCredential.token})));

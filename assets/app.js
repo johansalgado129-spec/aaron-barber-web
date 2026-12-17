@@ -1,4 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import {pushPanel,enablePush,disablePush,testPush} from './push.js';
 import { escapeHtml as h, fmtMoney, fmtServicePrice, fmtDate, fmtHour, dateColombia, plusDays, validPhone, waLink, bookingMessage, calendarMonth } from './helpers.js';
 
 const settings = window.BARBERPRO_CONFIG || {};
@@ -28,6 +29,7 @@ const state = {
 };
 let toastTimer, slotsRequest = 0, managementSlotsRequest = 0, availabilityRefreshRequest = 0, realtime;
 const role = () => state.staff?.role || '';
+const currentPushBooking = () => state.page === 'confirmed' && state.lastBooking?.management_token ? {id:state.lastBooking.id,token:state.lastBooking.management_token} : state.page === 'manage' && state.managedBooking?.booking_status === 'confirmed' && state.managementCredential ? {id:state.managementCredential.id,token:state.managementCredential.token} : null;
 const barberById = id => state.barbers.find(b => b.id === id);
 // Un administrador también puede ser barbero si tiene un perfil en el catálogo.
 const hasBarberAccess = () => role() === 'barber' || !!(state.staff && barberById(state.staff.id));
@@ -191,7 +193,7 @@ function confirmedPage() {
   <div class="whatsapp-confirmation"><p class="eyebrow">Paso 1</p><h3>Guarda tu cita en el WhatsApp de tu número</h3><p>Se abrirá el chat del número <strong>${h(b.customer_phone)}</strong> con el comprobante preparado. Pulsa <strong>Enviar</strong> para guardarlo.</p><a class="btn btn-block" href="${h(waLink(customerWhatsApp(b.customer_phone), customerMessage))}" target="_blank" rel="noopener noreferrer">Guardar comprobante en mi WhatsApp</a>${canManage ? '<p class="small-note">Cuando quieras cancelar o reagendar, abre este mensaje y toca «Cancelar o reagendar esta cita». La página identificará esa reserva directamente, sin SMS ni registro.</p>' : ''}</div>
   <h3>Paso 2. Avisar a la barbería</h3><div class="wa-preview">${h(message)}</div><a class="btn btn-block btn-outline" href="${h(waLink(adminWhatsApp, message))}" target="_blank" rel="noopener noreferrer">Enviar confirmación a la barbería</a><p class="small-note">Debes pulsar «Enviar» también en el chat de la barbería. Aunque no envíes los mensajes, tu turno ya está reservado.</p>
   ${canManage ? `<div class="private-link-panel"><h3>¿Quieres modificar tu cita ahora?</h3><p class="muted small-note">También puedes abrir directamente esta misma reserva desde aquí. Para volver más tarde, usa el comprobante que guardaste en WhatsApp.</p><div class="form-actions"><a class="btn btn-outline" href="${h(personalUrl)}">Cancelar o reagendar esta cita</a></div><p class="small-note">Los cambios de fecha u hora se solicitan con al menos 12 horas de anticipación.</p></div>` : `<p class="notice">Para cambiar o cancelar esta reserva, comunícate con la barbería por WhatsApp.</p>`}
-  <div class="form-actions"><button class="btn btn-outline" data-action="new-booking">Hacer otra reserva</button><button class="btn btn-ghost" data-nav="home">Volver al inicio</button></div></div></div></div></div>`;
+  ${canManage ? pushPanel() : ''}<div class="form-actions"><button class="btn btn-outline" data-action="new-booking">Hacer otra reserva</button><button class="btn btn-ghost" data-nav="home">Volver al inicio</button></div></div></div></div></div>`;
 }
 
 function managePage() {
@@ -210,7 +212,7 @@ function managePage() {
   const actionText = state.managementLastAction === 'cancelled' ? 'cancelled' : 'rescheduled';
   const notifyMessage = bookingMessage({ id:b.booking_id, customer_name:b.customer_name, customer_phone:b.customer_phone, barber_name:b.selected_barber, service_name:b.selected_service, start_at:b.booked_start, price_cop:b.final_price_cop }, business, actionText);
   return `<div class="page"><div class="container"><div class="confirmed-shell">${intro}<div class="confirmed-panel" style="margin-top:25px"><h2>Tu cita con ${h(b.selected_barber)}</h2><p class="booking-reference">${h(b.booking_id.slice(0, 8).toUpperCase())}</p>${summary}
-  ${state.managementLastAction ? `<p class="notice success" style="margin-top:22px">${state.managementLastAction === 'cancelled' ? 'Tu cita fue cancelada y el horario quedó libre.' : 'Tu cita fue reagendada correctamente.'} Puedes avisarle a la barbería por WhatsApp.</p><a class="btn btn-outline" target="_blank" rel="noopener noreferrer" href="${h(waLink(adminWhatsApp, notifyMessage))}">Avisar el cambio por WhatsApp</a>` : ''}
+  ${active ? pushPanel() : ''}${state.managementLastAction ? `<p class="notice success" style="margin-top:22px">${state.managementLastAction === 'cancelled' ? 'Tu cita fue cancelada y el horario quedó libre.' : 'Tu cita fue reagendada correctamente.'} Puedes avisarle a la barbería por WhatsApp.</p><a class="btn btn-outline" target="_blank" rel="noopener noreferrer" href="${h(waLink(adminWhatsApp, notifyMessage))}">Avisar el cambio por WhatsApp</a>` : ''}
   ${active ? `<div class="form-actions"><button class="btn btn-outline" data-action="start-client-reschedule" ${!canReschedule ? 'disabled' : ''}>Cambiar fecha u hora</button><button class="btn btn-danger" data-action="client-cancel-booking">Cancelar esta cita</button><button class="btn btn-ghost" data-action="copy-management-link">Copiar mi enlace</button></div>
   ${!canReschedule ? '<p class="small-note">Para reagendar debes solicitarlo al menos 12 horas antes de tu cita actual. Si necesitas ayuda, contacta a la barbería.</p>' : ''}
   ${state.managementMode === 'reschedule' && canReschedule ? `<div class="booking-stage"><h3>Elige otro horario de una hora</h3><p class="small-note">Solo podrás elegir fechas y horas disponibles que comiencen con al menos 12 horas de anticipación.</p><div class="field"><label for="management-day">Nueva fecha</label><input id="management-day" type="date" min="${h(today)}" max="${h(max)}" value="${h(state.managementDay)}"></div>
@@ -527,6 +529,9 @@ document.addEventListener('click', async event => {
   if (target.dataset.action) {
     const actionName = target.dataset.action;
     if (actionName === 'refresh-availability') { refreshAvailability(); return; }
+    if (actionName === 'enable-push') return action(() => enablePush(supabase,currentPushBooking(),notify));
+    if (actionName === 'disable-push') return action(() => disablePush(supabase,currentPushBooking(),notify));
+    if (actionName === 'test-push') return action(() => testPush(currentPushBooking(),settings.supabaseUrl,notify));
     if (actionName === 'logout') return action(async () => { await supabase.auth.signOut(); state.staff = null; state.user = null; state.page='home'; state.tab='bookings'; await reload(); notify('Sesión cerrada.'); });
     if (actionName === 'all-bookings') { state.searchDay = ''; render(); return; }
     if (actionName === 'cancel-service-edit') { state.editingService = ''; render(); return; }

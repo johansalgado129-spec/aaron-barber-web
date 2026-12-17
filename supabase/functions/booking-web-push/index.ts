@@ -38,20 +38,29 @@ class SetupError extends Error {
     this.name = "SetupError";
   }
 }
-function configureVapid() {
-  // No registramos nunca los valores de los secretos.
+async function configureVapid() {
   if (!url) throw new SetupError("MISSING_SUPABASE_URL", "Falta SUPABASE_URL");
   if (!serviceKey) throw new SetupError("MISSING_SUPABASE_ADMIN_KEY", "Falta clave de servidor Supabase");
-  if (!cronSecret || cronSecret.length < 32)
-    throw new SetupError("INVALID_CRON_SECRET", "Falta PUSH_CRON_SECRET o es demasiado corto");
-  if (!publicKey || !privateKey)
-    throw new SetupError("MISSING_VAPID_KEYS", "Faltan VAPID_PUBLIC_KEY o VAPID_PRIVATE_KEY");
-  if (!subject.startsWith("mailto:") && !subject.startsWith("https://"))
-    throw new SetupError("INVALID_VAPID_SUBJECT", "VAPID_SUBJECT no contiene correo o URL HTTPS validos");
-  if (!/^[A-Za-z0-9_-]{87}$/.test(publicKey) || !/^[A-Za-z0-9_-]{43}$/.test(privateKey))
+
+  // Las claves se almacenan cifradas en Supabase Vault, no en GitHub.
+  // Este RPC solo permite acceso al rol service_role (nunca al navegador).
+  const { data: saved, error } = await adminDb().rpc("booking_web_push_server_config");
+  if (error) {
+    console.error("RPC booking_web_push_server_config", error.code);
+    throw new SetupError("VAULT_CONFIG_ERROR", "No se pudo leer la configuración cifrada de Vault");
+  }
+  const activePublic = saved?.vapid_public || publicKey;
+  const activePrivate = saved?.vapid_private || privateKey;
+  const activeCronSecret = saved?.cron_secret || cronSecret;
+  if (!activeCronSecret || activeCronSecret.length < 32)
+    throw new SetupError("INVALID_CRON_SECRET", "Falta la clave de autorización de cron");
+  if (!activePublic || !activePrivate)
+    throw new SetupError("MISSING_VAPID_KEYS", "Faltan claves VAPID");
+  if (!/^[A-Za-z0-9_-]{87}$/.test(activePublic) || !/^[A-Za-z0-9_-]{43}$/.test(activePrivate))
     throw new SetupError("INVALID_VAPID_FORMAT", "Las claves VAPID no tienen el formato esperado");
-  try { webpush.setVapidDetails(subject, publicKey, privateKey); }
-  catch (e) { throw new SetupError("INVALID_VAPID_PAIR", "El paquete Web Push rechazo las claves VAPID"); }
+  try { webpush.setVapidDetails(subject, activePublic, activePrivate); }
+  catch { throw new SetupError("INVALID_VAPID_PAIR", "El servicio Web Push rechazó la configuración VAPID"); }
+  return activeCronSecret;
 }
 function adminDb() {
   return createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -93,7 +102,7 @@ Deno.serve(async (req: Request) => {
       if (typeof booking_id !== "string" || typeof management_token !== "string" ||
           typeof endpoint !== "string" || endpoint.length > 1200)
         return response({ error: "Parametros invalidos" }, 400);
-      configureVapid();
+      await configureVapid();
       const db = adminDb();
       const { data, error } = await db.rpc("claim_booking_push_test", {
         p_booking_id: booking_id, p_management_token: management_token, p_endpoint: endpoint
@@ -118,8 +127,9 @@ Deno.serve(async (req: Request) => {
     }
     if (body?.action !== "dispatch") return response({ error: "Accion desconocida" }, 400);
     const provided = req.headers.get("x-cron-secret") || "";
-    if (provided.length < 32 || provided !== cronSecret) return response({ error: "No autorizado" }, 401);
-    configureVapid();
+    if (provided.length < 32) return response({ error: "No autorizado" }, 401);
+    const activeCronSecret = await configureVapid();
+    if (provided !== activeCronSecret) return response({ error: "No autorizado" }, 401);
     const db = adminDb();
     const { data, error } = await db.rpc("claim_due_booking_push", { p_limit: 25 });
     if (error) throw error;

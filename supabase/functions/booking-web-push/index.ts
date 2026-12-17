@@ -77,7 +77,7 @@ function payloadFor(row: any, kind: "test" | "confirmation" | "reminder") {
   return JSON.stringify({
     title: isTest ? "Prueba de notificaciones — Aaron Barber"
       : isConfirmation ? "Cita agendada — Aaron Barber"
-      : "Tu cita es en dos horas — Aaron Barber",
+      : "Recordatorio de tu cita — Aaron Barber",
     body: isTest
       ? "Las notificaciones están activadas en este dispositivo. Tu cita es con " + row.barber_name + "."
       : isConfirmation

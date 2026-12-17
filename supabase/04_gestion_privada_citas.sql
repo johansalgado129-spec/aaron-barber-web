@@ -183,17 +183,17 @@ begin
   update public.bookings b
      set status='cancelled',cancelled_reason='Cancelada por el cliente',
          cancelled_by=null,updated_at=now()
-   where b.id=p_booking_id and b.status='confirmed' and b.start_at>now()
+   where b.id=p_booking_id and b.status='confirmed' and b.start_at>=now()+interval '2 hours'
      and p_management_token ~ '^[0-9a-f]{64}$'
      and b.management_token_hash=sha256(convert_to(p_management_token,'UTF8'));
   if not found then
-    raise exception 'No se pudo cancelar: enlace incorrecto o cita no vigente';
+    raise exception 'Solo puedes cancelar con al menos 2 horas de anticipacion, si el enlace es valido y la cita esta confirmada';
   end if;
 end;
 $$;
 
--- Reagendar: al menos 12 horas de aviso ANTES de la cita actual y
--- el nuevo turno tambien debe comenzar con al menos 12 horas de anticipacion.
+-- Reagendar: al menos 2 horas de aviso ANTES de la cita actual y
+-- el nuevo turno tambien debe comenzar con al menos 2 horas de anticipacion.
 create or replace function public.customer_reschedule_booking(
   p_booking_id uuid,p_management_token text,p_new_start timestamptz)
 returns void language plpgsql security definer set search_path = public, pg_temp as $$
@@ -207,11 +207,11 @@ begin
   if not found or v_booking.status <> 'confirmed' then
     raise exception 'No se puede reagendar: enlace incorrecto o cita no vigente';
   end if;
-  if v_booking.start_at < now() + interval '12 hours' then
-    raise exception 'Debes reagendar con al menos 12 horas antes de tu cita actual';
+  if v_booking.start_at < now() + interval '2 hours' then
+    raise exception 'Debes reagendar con al menos 2 horas antes de tu cita actual';
   end if;
-  if p_new_start is null or p_new_start < now() + interval '12 hours' then
-    raise exception 'Escoge una nueva hora con al menos 12 horas de anticipacion';
+  if p_new_start is null or p_new_start < now() + interval '2 hours' then
+    raise exception 'Escoge una nueva hora con al menos 2 horas de anticipacion';
   end if;
   if p_new_start = v_booking.start_at then
     raise exception 'Escoge una hora distinta a la cita actual';

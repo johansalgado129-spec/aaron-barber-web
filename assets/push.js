@@ -2,7 +2,25 @@
 const PUBLIC_KEY = 'BBNCB6YXVKxA7oKLqZy0gH2njxRDUJCihCPMP2Hk5pkTNR2_Uuy9ekKDsEyu62no8VrTmIp3NrFz8C127dyLYnE';
 const ios = () => /iPad|iPhone|iPod/i.test(navigator.userAgent);
 const installed = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-const available = () => ('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window);
+const available = () => (window.isSecureContext && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window);
+export function diagnosePush() {
+  const checks = {
+    https: Boolean(window.isSecureContext),
+    sw: 'serviceWorker' in navigator,
+    push: 'PushManager' in window,
+    notifications: 'Notification' in window,
+    iosInstall: !ios() || installed(),
+    permitted: !('Notification' in window) ? 'sin API' : Notification.permission
+  };
+  let tip;
+  if (!checks.https) tip = 'Abre la dirección https://johansalgado129-spec.github.io/aaron-barber-web/ directamente. Las notificaciones requieren HTTPS.';
+  else if (!checks.iosInstall) tip = 'En iPhone o iPad debes instalar esta página en la pantalla de inicio y abrirla desde el icono. Desde la pestaña de Chrome o Safari no se pueden activar los avisos.';
+  else if (!checks.sw || !checks.push || !checks.notifications) tip = 'La página no dispone de todas las funciones necesarias en este entorno. Abre el enlace directamente desde Chrome actualizado (no desde la vista integrada de WhatsApp o Facebook), sin modo incógnito. Si es iPhone, utiliza la web instalada en pantalla de inicio.';
+  else if (checks.permitted === 'denied') tip = 'Las notificaciones están bloqueadas para esta página. En Chrome revisa Configuración del sitio > Notificaciones y los permisos de notificación del teléfono.';
+  else if (checks.permitted === 'granted') tip = 'Este navegador reúne los requisitos y ya permite las notificaciones. Prueba Activar notificaciones para registrar tu cita.';
+  else tip = 'Este navegador reúne los requisitos. Pulsa Activar notificaciones y acepta el permiso cuando Chrome lo solicite.';
+  return tip + ' [HTTPS: ' + (checks.https?'sí':'no') + '; Service Worker: ' + (checks.sw?'sí':'no') + '; Push API: ' + (checks.push?'sí':'no') + '; Notification API: ' + (checks.notifications?'sí':'no') + '; permiso: ' + checks.permitted + ']';
+}
 const urlKey = text => Uint8Array.from(atob(text.replace(/-/g,'+').replace(/_/g,'/') + '='.repeat((4-text.length%4)%4)), c => c.charCodeAt(0));
 
 export function pushPanel() {
@@ -14,7 +32,9 @@ export function pushPanel() {
     notice +
     '<div class="push-actions"><button type="button" class="btn btn-outline" data-action="enable-push">Activar notificaciones</button>' +
     '<button type="button" class="btn btn-ghost" data-action="test-push">Enviar aviso de prueba</button>' +
-    '<button type="button" class="btn btn-ghost" data-action="disable-push">Desactivar en esta cita</button></div>' +
+    '<button type="button" class="btn btn-ghost" data-action="disable-push">Desactivar en esta cita</button>' +
+    '<button type="button" class="btn btn-ghost" data-action="diagnose-push">Comprobar compatibilidad</button></div>' +
+    '<p id="push-diagnosis" class="push-diagnosis small-note" role="status" aria-live="polite"></p>' +
     '<p class="small-note">Al activar, autorizas que este dispositivo reciba un recordatorio de esta cita. Las reservas canceladas no generan avisos.</p></section>';
 }
 
@@ -28,13 +48,13 @@ function requireBooking(booking) {
 }
 export async function enablePush(supabase, booking, notify) {
   requireBooking(booking);
-  if (!available()) throw new Error('Tu navegador no admite notificaciones web.');
-  if (ios() && !installed()) throw new Error('En iPhone agrega esta web a la pantalla de inicio y ábrela desde el icono.');
+  if (!available()) throw new Error(diagnosePush());
+  if (ios() && !installed()) throw new Error(diagnosePush());
   // Debe solicitarse como respuesta inmediata al clic, sin esperar otras llamadas.
   const permissionPromise = Notification.permission === 'default'
     ? Notification.requestPermission() : Promise.resolve(Notification.permission);
   const permission = await permissionPromise;
-  if (permission !== 'granted') throw new Error('El navegador no tiene permiso para mostrar avisos.');
+  if (permission !== 'granted') throw new Error(diagnosePush());
   const reg = await registration();
   const sub = await reg.pushManager.getSubscription()
     || await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:urlKey(PUBLIC_KEY)});

@@ -229,11 +229,9 @@ function managePage() {
   const canManageInTime = active && new Date(b.booked_start).getTime() >= Date.now() + noticeHours;
   const canReschedule = canManageInTime;
   const summary = `<div class="summary-line"><span>Cliente</span><strong>${h(b.customer_name)}</strong></div><div class="summary-line"><span>Barbero</span><strong>${h(b.selected_barber)}</strong></div><div class="summary-line"><span>Servicio</span><strong>${h(b.selected_service)}</strong></div><div class="summary-line"><span>Fecha</span><strong>${h(fmtDate(b.booked_start))}</strong></div><div class="summary-line"><span>Hora</span><strong>${h(fmtHour(b.booked_start))} – ${h(fmtHour(b.booked_end))}</strong></div><div class="summary-line"><span>Estado</span><strong>${h(statusText(b.booking_status))}</strong></div>`;
-  const actionText = state.managementLastAction === 'cancelled' ? 'cancelled' : 'rescheduled';
-  const notifyMessage = bookingMessage({ id:b.booking_id, customer_name:b.customer_name, customer_phone:b.customer_phone, barber_name:b.selected_barber, service_name:b.selected_service, start_at:b.booked_start, price_cop:b.final_price_cop }, business, actionText);
   return `<div class="page"><div class="container"><div class="confirmed-shell">${intro}<div class="confirmed-panel" style="margin-top:25px"><h2>Tu cita con ${h(b.selected_barber)}</h2><p class="booking-reference">${h(b.booking_id.slice(0, 8).toUpperCase())}</p>${summary}
   ${active && credentials.action === 'cancelar' ? '<p class="notice">Para cancelar esta reserva, pulsa «Cancelar esta cita» y confirma la operación. Esta acción no se realiza automáticamente al abrir el enlace.</p>' : ''}
-  ${state.managementLastAction ? `<p class="notice success" style="margin-top:22px">${state.managementLastAction === 'cancelled' ? 'Tu cita fue cancelada y el horario quedó libre.' : 'Tu cita fue reagendada correctamente.'} Puedes avisarle a la barbería por WhatsApp.</p><a class="btn btn-outline" target="_blank" rel="noopener noreferrer" href="${h(waLink(adminWhatsApp, notifyMessage))}">Avisar el cambio por WhatsApp</a>` : ''}
+  ${state.managementLastAction ? `<p class="notice success" style="margin-top:22px">${state.managementLastAction === 'cancelled' ? 'Tu cita fue cancelada y el horario quedó libre.' : 'Tu cita fue reagendada correctamente.'} El cambio ya quedó registrado en la agenda de la barbería; no tienes que enviar otro WhatsApp.</p>` : ''}
   ${active ? `<div class="form-actions"><button class="btn btn-outline" data-action="start-client-reschedule" ${!canReschedule ? 'disabled' : ''}>Cambiar fecha u hora</button><button class="btn btn-danger" data-action="client-cancel-booking" ${!canManageInTime ? 'disabled' : ''}>Cancelar esta cita</button><button class="btn btn-ghost" data-action="copy-management-link">Copiar mi enlace</button></div>
   ${!canReschedule ? '<p class="small-note">Para cancelar o reagendar necesitas hacerlo al menos 2 horas antes del comienzo de la cita. Si ya pasó ese plazo, contacta a la barbería.</p>' : ''}
   ${state.managementMode === 'reschedule' && canReschedule ? `<div class="booking-stage"><h3>Elige otro horario de una hora</h3><p class="small-note">Solo podrás elegir fechas y horas disponibles que comiencen con al menos 2 horas de anticipación.</p><div class="field"><label for="management-day">Nueva fecha</label><input id="management-day" type="date" min="${h(today)}" max="${h(max)}" value="${h(state.managementDay)}"></div>
@@ -736,6 +734,8 @@ async function submitCustomerCancellation() {
   });
   if (error) throw error;
   state.managementLastAction = 'cancelled';
+  state.managementCredential.action = '';
+  window.history.replaceState(null, '', privateManagementUrl({id:credentials.id,management_token:credentials.token}));
   await loadManagedBooking();
   notify('La cita quedó cancelada.');
 }
@@ -750,6 +750,8 @@ async function submitCustomerReschedule() {
   });
   if (error) { await loadManagedSlots(); throw error; }
   state.managementLastAction = 'rescheduled';
+  state.managementCredential.action = '';
+  window.history.replaceState(null, '', privateManagementUrl({id:credentials.id,management_token:credentials.token}));
   await loadManagedBooking();
   notify('Tu cita fue reagendada correctamente.');
 }

@@ -132,8 +132,16 @@ begin
    from public.booking_push_subscriptions p
    join public.bookings b on b.id=p.booking_id
    where b.status='confirmed'
-     and b.start_at-interval '2 hours'<=now()
-     and b.start_at-interval '2 hours'>now()-interval '10 minutes'
+     and b.start_at>now()
+     -- Con mas de 2 h: recordatorio 2 h antes; con menos: 5 min tras reservar.
+     -- Si se activa push tarde, programar el recordatorio en cuanto sea posible.
+     -- Reservas a menos de 5 min: adelantar el aviso a 1 min antes del inicio.
+     and least(b.start_at-interval '1 minute',
+           greatest(b.start_at-interval '2 hours',
+                    b.created_at+interval '5 minutes',p.created_at))<=now()
+     and least(b.start_at-interval '1 minute',
+           greatest(b.start_at-interval '2 hours',
+                    b.created_at+interval '5 minutes',p.created_at))>now()-interval '10 minutes'
      and p.status<>'gone'
      and (
        p.delivery_for is distinct from b.start_at

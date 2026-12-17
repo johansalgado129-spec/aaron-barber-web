@@ -1,0 +1,19 @@
+{
+  "name": "Aaron Barber Job | Reservas",
+  "short_name": "Aaron Barber",
+  "description": "Reserva tu cita y recibe recordatorios de Aaron Barber Job.",
+  "start_url": "./",
+  "scope": "./",
+  "id": "./",
+  "display": "standalone",
+  "background_color": "#11110f",
+  "theme_color": "#11110f",
+  "icons": [
+    {
+      "src": "./push-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

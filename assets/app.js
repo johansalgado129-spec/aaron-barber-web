@@ -1,5 +1,4 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import {pushPanel,enablePush,disablePush,testPush,diagnosePush,sendBookingConfirmation} from './push.js?v=20261217-3';
 import { escapeHtml as h, fmtMoney, fmtServicePrice, fmtDate, fmtHour, dateColombia, plusDays, validPhone, waLink, bookingMessage, calendarMonth } from './helpers.js';
 
 const settings = window.BARBERPRO_CONFIG || {};
@@ -25,11 +24,10 @@ const state = {
   managementAvailable: false, managementCredential: null, managedBooking: null,
   managementLoading: false, managementError: '', managementMode: 'view',
   managementDay: dateColombia(), managementSlots: [], managementSlot: '',
-  managementSlotsLoading: false, managementLastAction: '', pushEnabledBooking: '',
+  managementSlotsLoading: false, managementLastAction: '',
 };
 let toastTimer, slotsRequest = 0, managementSlotsRequest = 0, availabilityRefreshRequest = 0, realtime;
 const role = () => state.staff?.role || '';
-const currentPushBooking = () => state.page === 'confirmed' && state.lastBooking?.management_token ? {id:state.lastBooking.id,token:state.lastBooking.management_token} : state.page === 'manage' && state.managedBooking?.booking_status === 'confirmed' && state.managementCredential ? {id:state.managementCredential.id,token:state.managementCredential.token} : null;
 const barberById = id => state.barbers.find(b => b.id === id);
 // Un administrador también puede ser barbero si tiene un perfil en el catálogo.
 const hasBarberAccess = () => role() === 'barber' || !!(state.staff && barberById(state.staff.id));
@@ -201,8 +199,6 @@ function confirmedPage() {
     <div class="summary-line"><span>Día</span><strong>${h(fmtDate(b.start_at))}</strong></div>
     <div class="summary-line"><span>Hora</span><strong>${h(fmtHour(b.start_at))}</strong></div>
     <div class="summary-line"><span>Valor</span><strong>${fmtServicePrice(b)}</strong></div>
-    ${canManage ? pushPanel(true) : ''}
-    ${state.pushEnabledBooking === b.id ? '<p class="notice success">Notificaciones activadas para esta cita. Se ha solicitado el envío de la confirmación a tu dispositivo.</p>' : ''}
     <div class="whatsapp-confirmation">
       <p class="eyebrow">Único mensaje de WhatsApp</p>
       <h3>Enviar confirmación a la barbería</h3>
@@ -211,7 +207,6 @@ function confirmedPage() {
       <a class="btn btn-block" href="${h(waLink(adminWhatsApp, message))}" target="_blank" rel="noopener noreferrer">Abrir WhatsApp de la barbería</a>
       <p class="small-note">En WhatsApp, pulsa Enviar. La web no puede comprobar si enviaste el mensaje, pero la reserva ya está guardada en nuestra base de datos.</p>
     </div>
-    <p class="small-note">La confirmación push se envía al activar las notificaciones del navegador, no por WhatsApp. El recordatorio se enviará aproximadamente 2 horas antes de tu cita, o unos 5 minutos después de reservar si faltan menos de 2 horas. Requiere que los avisos estén habilitados.</p>
     <div class="form-actions"><button class="btn btn-outline" data-action="new-booking">Hacer otra reserva</button><button class="btn btn-ghost" data-nav="home">Volver al inicio</button></div>
   </div></div></div></div>`;
 }
@@ -237,7 +232,6 @@ function managePage() {
   ${state.managementMode === 'reschedule' && canReschedule ? `<div class="booking-stage"><h3>Elige otro horario de una hora</h3><p class="small-note">Solo podrás elegir fechas y horas disponibles que comiencen con al menos 2 horas de anticipación.</p><div class="field"><label for="management-day">Nueva fecha</label><input id="management-day" type="date" min="${h(today)}" max="${h(max)}" value="${h(state.managementDay)}"></div>
     ${state.managementSlotsLoading ? '<p class="muted">Consultando horas libres…</p>' : state.managementSlots.length ? `<div class="slot-grid">${state.managementSlots.map(s => `<button class="slot${state.managementSlot === s.start_at ? ' selected' : ''}" data-choose-management-slot="${h(s.start_at)}">${h(fmtHour(s.start_at))}</button>`).join('')}</div>` : empty('No hay turnos disponibles', 'Prueba otro día o consulta con la barbería.')}
     <div class="form-actions"><button class="btn" data-action="save-client-reschedule" ${!state.managementSlot ? 'disabled' : ''}>Confirmar nueva hora</button><button class="btn btn-ghost" data-action="cancel-client-reschedule">Volver</button></div></div>` : ''}` : `<p class="notice" style="margin-top:22px">Esta cita ya está ${b.booking_status === 'cancelled' ? 'cancelada' : 'finalizada'} y no se puede modificar.</p>`}
-  ${active ? pushPanel() : ''}
   </div></div></div></div>`;
 }
 
@@ -555,32 +549,13 @@ document.addEventListener('click', async event => {
   if (target.dataset.action) {
     const actionName = target.dataset.action;
     if (actionName === 'refresh-availability') { refreshAvailability(); return; }
-    if (actionName === 'diagnose-push') { const node = el('push-diagnosis'); if (node) node.textContent = diagnosePush(); return; }
-    if (actionName === 'enable-push') return action(async () => {
-      const booking = currentPushBooking();
-      const endpoint = await enablePush(supabase, booking, notify);
-      state.pushEnabledBooking = booking?.id || '';
-      // Solo una confirmación inicial al dar permiso por primera vez a esta reserva.
-      if (state.page === 'confirmed') {
-        try {
-          const sent = await sendBookingConfirmation(booking, settings.supabaseUrl, endpoint);
-          notify(sent ? 'Notificaciones activadas. Confirmación de cita enviada al celular.'
-            : 'Notificaciones activadas. Ya se había enviado la confirmación de esta cita.');
-        } catch (error) {
-          console.error('No se pudo enviar la confirmación inicial:',error);
-          notify('Notificaciones activadas. No se pudo enviar la confirmación inicial, pero el recordatorio sigue configurado.',true);
-        }
-      }
-    });
-    if (actionName === 'disable-push') return action(() => disablePush(supabase,currentPushBooking(),notify));
-    if (actionName === 'test-push') return action(() => testPush(currentPushBooking(),settings.supabaseUrl,notify));
     if (actionName === 'logout') return action(async () => { await supabase.auth.signOut(); state.staff = null; state.user = null; state.page='home'; state.tab='bookings'; await reload(); notify('Sesión cerrada.'); });
     if (actionName === 'all-bookings') { state.searchDay = ''; render(); return; }
     if (actionName === 'cancel-service-edit') { state.editingService = ''; render(); return; }
     if (actionName === 'cancel-barber-edit') { state.editingBarber = ''; render(); return; }
     if (actionName === 'new-booking') {
       if (isManagementHash()) window.history.replaceState(null, '', managementPath());
-      state.lastBooking = null; state.pushEnabledBooking = ''; state.selectedSlot = ''; state.page='booking'; loadSlots(); return;
+      state.lastBooking = null; state.selectedSlot = ''; state.page='booking'; loadSlots(); return;
     }
     if (actionName === 'copy-private-link' && state.lastBooking?.management_token) return action(() => copyPrivateLink(privateManagementUrl(state.lastBooking)));
     if (actionName === 'copy-management-link' && state.managementCredential) return action(() => copyPrivateLink(privateManagementUrl({id:state.managementCredential.id,management_token:state.managementCredential.token})));
@@ -974,7 +949,25 @@ async function completeBooking(id) {
 }
 
 // --------- Inicio ---------
+// Retira únicamente el antiguo service worker de esta barbería, sin pedir permisos.
+async function retireLegacyWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  const scope = new URL('./', document.baseURI).href;
+  try {
+    const registration = await navigator.serviceWorker.getRegistration(scope);
+    if (!registration || registration.scope !== scope) return;
+    const workers = [registration.active, registration.waiting, registration.installing].filter(Boolean);
+    if (!workers.some(worker => worker.scriptURL === new URL('sw.js', scope).href)) return;
+    try {
+      const subscription = await registration.pushManager?.getSubscription();
+      if (subscription) await subscription.unsubscribe();
+    } catch (error) { console.warn('No se pudo retirar una suscripción anterior:', error); }
+    await registration.unregister();
+  } catch (error) { console.warn('No se pudo retirar el service worker anterior:', error); }
+}
+
 async function init() {
+  void retireLegacyWorker();
   const footerLocation = document.querySelector('.footer-inner > span:nth-child(2)');
   if (footerLocation) footerLocation.textContent = `Reservas en línea · ${city}`;
   if (!configured) {

@@ -1,7 +1,7 @@
 {
   "name": "Aaron Barber Job | Reservas",
   "short_name": "Aaron Barber",
-  "description": "Reserva tu cita y recibe recordatorios de Aaron Barber Job.",
+  "description": "Reserva tu cita en Aaron Barber Job.",
   "start_url": "./",
   "scope": "./",
   "id": "./",
